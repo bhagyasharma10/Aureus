@@ -1,28 +1,24 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-class AureusApp extends StatelessWidget {
+import '../core/router/app_router.dart';
+import '../core/theme/theme/app_theme.dart';
+import '../core/theme/theme/theme_provider.dart';
+
+class AureusApp extends ConsumerWidget {
   const AureusApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
+  Widget build(BuildContext context, WidgetRef ref) {
+    final themeMode = ref.watch(themeModeProvider);
+
+    return MaterialApp.router(
       title: 'Aureus',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorSchemeSeed: Colors.indigo,
-      ),
-      home: const Scaffold(
-        body: Center(
-          child: Text(
-            'Welcome to Aureus',
-            style: TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-      ),
+      theme: AureusTheme.light,
+      darkTheme: AureusTheme.dark,
+      themeMode: themeMode,
+      routerConfig: appRouter,
     );
   }
 }
