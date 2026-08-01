@@ -33,7 +33,7 @@ class FinanceDashboardWidget extends ConsumerWidget {
             width: 24,
             child: CircularProgressIndicator(strokeWidth: 2),
           ),
-          error: (_, __) => const Text('--'),
+          error: (_, _) => const Text('--'),
         ),
         const SizedBox(height: AppSpacing.xxs),
         const Text('Current Balance'),
@@ -57,7 +57,7 @@ class FinanceDashboardWidget extends ConsumerWidget {
             ],
           ),
           loading: () => const SizedBox.shrink(),
-          error: (_, __) => const SizedBox.shrink(),
+          error: (_, _) => const SizedBox.shrink(),
         ),
         const Spacer(),
         Align(

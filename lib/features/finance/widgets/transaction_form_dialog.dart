@@ -193,7 +193,7 @@ class _TransactionFormDialogState
                     _accountId ??= accounts.first.id;
 
                     return DropdownButtonFormField<String>(
-                      value: _accountId,
+                      initialValue: _accountId,
                       decoration:
                           const InputDecoration(labelText: 'Account'),
                       items: accounts
@@ -210,7 +210,7 @@ class _TransactionFormDialogState
                   },
                   loading: () =>
                       const LinearProgressIndicator(minHeight: 2),
-                  error: (_, __) => const Text('Unable to load accounts.'),
+                  error: (_, _) => const Text('Unable to load accounts.'),
                 ),
                 const SizedBox(height: 16),
                 TextFormField(

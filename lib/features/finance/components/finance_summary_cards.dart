@@ -32,7 +32,7 @@ class FinanceSummaryCards extends ConsumerWidget {
             icon: Icons.account_balance_wallet_outlined,
           ),
           loading: () => const _LoadingCard(title: 'Current Balance'),
-          error: (_, __) => const _ErrorCard(title: 'Current Balance'),
+          error: (_, _) => const _ErrorCard(title: 'Current Balance'),
         ),
         monthlySummary.when(
           data: (value) => StatisticCard(
@@ -42,7 +42,7 @@ class FinanceSummaryCards extends ConsumerWidget {
             color: AppColors.success,
           ),
           loading: () => const _LoadingCard(title: 'This Month Income'),
-          error: (_, __) => const _ErrorCard(title: 'This Month Income'),
+          error: (_, _) => const _ErrorCard(title: 'This Month Income'),
         ),
         monthlySummary.when(
           data: (value) => StatisticCard(
@@ -52,7 +52,7 @@ class FinanceSummaryCards extends ConsumerWidget {
             color: AppColors.error,
           ),
           loading: () => const _LoadingCard(title: 'This Month Spending'),
-          error: (_, __) => const _ErrorCard(title: 'This Month Spending'),
+          error: (_, _) => const _ErrorCard(title: 'This Month Spending'),
         ),
         accounts.when(
           data: (value) => StatisticCard(
@@ -61,7 +61,7 @@ class FinanceSummaryCards extends ConsumerWidget {
             icon: Icons.account_balance_outlined,
           ),
           loading: () => const _LoadingCard(title: 'Accounts'),
-          error: (_, __) => const _ErrorCard(title: 'Accounts'),
+          error: (_, _) => const _ErrorCard(title: 'Accounts'),
         ),
       ],
     );

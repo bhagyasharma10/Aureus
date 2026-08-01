@@ -40,8 +40,7 @@ class WidgetShell extends StatelessWidget {
                     style: theme.textTheme.titleLarge,
                   ),
                 ),
-                if (actions != null)
-                  ...actions!,
+                ...?actions,
               ],
             ),
 
