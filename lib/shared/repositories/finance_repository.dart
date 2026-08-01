@@ -11,6 +11,12 @@ class FinanceRepository {
     return _database.select(_database.accounts).get();
   }
 
+  Future<Account?> getAccount(String id) {
+    return (_database.select(_database.accounts)
+          ..where((a) => a.id.equals(id)))
+        .getSingleOrNull();
+  }
+
   Future<void> insertAccount(
     AccountsCompanion account,
   ) async {

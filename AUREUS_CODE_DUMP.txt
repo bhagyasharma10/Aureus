@@ -1,0 +1,5127 @@
+﻿
+============================================================
+FILE: analysis_options.yaml
+============================================================
+
+# This file configures the analyzer, which statically analyzes Dart code to
+# check for errors, warnings, and lints.
+#
+# The issues identified by the analyzer are surfaced in the UI of Dart-enabled
+# IDEs (https://dart.dev/tools#ides-and-editors). The analyzer can also be
+# invoked from the command line by running `flutter analyze`.
+
+# The following line activates a set of recommended lints for Flutter apps,
+# packages, and plugins designed to encourage good coding practices.
+include: package:flutter_lints/flutter.yaml
+
+linter:
+  # The lint rules applied to this project can be customized in the
+  # section below to disable rules from the `package:flutter_lints/flutter.yaml`
+  # included above or to enable additional rules. A list of all available lints
+  # and their documentation is published at https://dart.dev/lints.
+  #
+  # Instead of disabling a lint rule for the entire project in the
+  # section below, it can also be suppressed for a single line of code
+  # or a specific dart file by using the `// ignore: name_of_lint` and
+  # `// ignore_for_file: name_of_lint` syntax on the line or in the file
+  # producing the lint.
+  rules:
+    # avoid_print: false  # Uncomment to disable the `avoid_print` rule
+    # prefer_single_quotes: true  # Uncomment to enable the `prefer_single_quotes` rule
+
+# Additional information about this file can be found at
+# https://dart.dev/guides/language/analysis-options
+
+
+============================================================
+FILE: lib\app\app.dart
+============================================================
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../core/router/app_router.dart';
+import '../core/theme/theme/app_theme.dart';
+import '../core/theme/theme/theme_provider.dart';
+
+class AureusApp extends ConsumerWidget {
+  const AureusApp({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final themeMode = ref.watch(themeModeProvider);
+
+    return MaterialApp.router(
+      title: 'Aureus',
+      debugShowCheckedModeBanner: false,
+      theme: AureusTheme.light,
+      darkTheme: AureusTheme.dark,
+      themeMode: themeMode,
+      routerConfig: appRouter,
+    );
+  }
+}
+
+============================================================
+FILE: lib\app\bootstrap.dart
+============================================================
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../dashboard/registry/default_dashboard_widgets.dart';
+import 'app.dart';
+
+void bootstrap() {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  DefaultDashboardWidgets.initialize();
+
+  runApp(
+    const ProviderScope(
+      child: AureusApp(),
+    ),
+  );
+}
+
+============================================================
+FILE: lib\core\database\app_database.dart
+============================================================
+
+import 'dart:io';
+
+import 'package:drift/drift.dart';
+import 'package:drift/native.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+import 'tables/account_table.dart';
+import 'tables/task_table.dart';
+import 'tables/transaction_table.dart';
+
+part 'app_database.g.dart';
+
+@DriftDatabase(
+  tables: [
+    Tasks,
+    Accounts,
+    Transactions,
+  ],
+)
+class AppDatabase extends _$AppDatabase {
+  AppDatabase() : super(_openConnection());
+
+  @override
+  int get schemaVersion => 1;
+}
+
+LazyDatabase _openConnection() {
+  return LazyDatabase(() async {
+    final directory = await getApplicationDocumentsDirectory();
+
+    final file = File(
+      p.join(
+        directory.path,
+        'aureus.sqlite',
+      ),
+    );
+
+    return NativeDatabase(file);
+  });
+}
+
+============================================================
+FILE: lib\core\database\app_database.g.dart
+============================================================
+
+// GENERATED CODE - DO NOT MODIFY BY HAND
+
+part of 'app_database.dart';
+
+// ignore_for_file: type=lint
+class $TasksTable extends Tasks with TableInfo<$TasksTable, Task> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $TasksTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _descriptionMeta = const VerificationMeta(
+    'description',
+  );
+  @override
+  late final GeneratedColumn<String> description = GeneratedColumn<String>(
+    'description',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _completedMeta = const VerificationMeta(
+    'completed',
+  );
+  @override
+  late final GeneratedColumn<bool> completed = GeneratedColumn<bool>(
+    'completed',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("completed" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _categoryMeta = const VerificationMeta(
+    'category',
+  );
+  @override
+  late final GeneratedColumn<String> category = GeneratedColumn<String>(
+    'category',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('General'),
+  );
+  static const VerificationMeta _dueDateMeta = const VerificationMeta(
+    'dueDate',
+  );
+  @override
+  late final GeneratedColumn<DateTime> dueDate = GeneratedColumn<DateTime>(
+    'due_date',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    title,
+    description,
+    completed,
+    category,
+    dueDate,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'tasks';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<Task> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_titleMeta);
+    }
+    if (data.containsKey('description')) {
+      context.handle(
+        _descriptionMeta,
+        description.isAcceptableOrUnknown(
+          data['description']!,
+          _descriptionMeta,
+        ),
+      );
+    }
+    if (data.containsKey('completed')) {
+      context.handle(
+        _completedMeta,
+        completed.isAcceptableOrUnknown(data['completed']!, _completedMeta),
+      );
+    }
+    if (data.containsKey('category')) {
+      context.handle(
+        _categoryMeta,
+        category.isAcceptableOrUnknown(data['category']!, _categoryMeta),
+      );
+    }
+    if (data.containsKey('due_date')) {
+      context.handle(
+        _dueDateMeta,
+        dueDate.isAcceptableOrUnknown(data['due_date']!, _dueDateMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  Task map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return Task(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      description: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}description'],
+      ),
+      completed: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}completed'],
+      )!,
+      category: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}category'],
+      )!,
+      dueDate: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}due_date'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $TasksTable createAlias(String alias) {
+    return $TasksTable(attachedDatabase, alias);
+  }
+}
+
+class Task extends DataClass implements Insertable<Task> {
+  final String id;
+  final String title;
+  final String? description;
+  final bool completed;
+  final String category;
+  final DateTime? dueDate;
+  final DateTime createdAt;
+  const Task({
+    required this.id,
+    required this.title,
+    this.description,
+    required this.completed,
+    required this.category,
+    this.dueDate,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['title'] = Variable<String>(title);
+    if (!nullToAbsent || description != null) {
+      map['description'] = Variable<String>(description);
+    }
+    map['completed'] = Variable<bool>(completed);
+    map['category'] = Variable<String>(category);
+    if (!nullToAbsent || dueDate != null) {
+      map['due_date'] = Variable<DateTime>(dueDate);
+    }
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  TasksCompanion toCompanion(bool nullToAbsent) {
+    return TasksCompanion(
+      id: Value(id),
+      title: Value(title),
+      description: description == null && nullToAbsent
+          ? const Value.absent()
+          : Value(description),
+      completed: Value(completed),
+      category: Value(category),
+      dueDate: dueDate == null && nullToAbsent
+          ? const Value.absent()
+          : Value(dueDate),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory Task.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return Task(
+      id: serializer.fromJson<String>(json['id']),
+      title: serializer.fromJson<String>(json['title']),
+      description: serializer.fromJson<String?>(json['description']),
+      completed: serializer.fromJson<bool>(json['completed']),
+      category: serializer.fromJson<String>(json['category']),
+      dueDate: serializer.fromJson<DateTime?>(json['dueDate']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'title': serializer.toJson<String>(title),
+      'description': serializer.toJson<String?>(description),
+      'completed': serializer.toJson<bool>(completed),
+      'category': serializer.toJson<String>(category),
+      'dueDate': serializer.toJson<DateTime?>(dueDate),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  Task copyWith({
+    String? id,
+    String? title,
+    Value<String?> description = const Value.absent(),
+    bool? completed,
+    String? category,
+    Value<DateTime?> dueDate = const Value.absent(),
+    DateTime? createdAt,
+  }) => Task(
+    id: id ?? this.id,
+    title: title ?? this.title,
+    description: description.present ? description.value : this.description,
+    completed: completed ?? this.completed,
+    category: category ?? this.category,
+    dueDate: dueDate.present ? dueDate.value : this.dueDate,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  Task copyWithCompanion(TasksCompanion data) {
+    return Task(
+      id: data.id.present ? data.id.value : this.id,
+      title: data.title.present ? data.title.value : this.title,
+      description: data.description.present
+          ? data.description.value
+          : this.description,
+      completed: data.completed.present ? data.completed.value : this.completed,
+      category: data.category.present ? data.category.value : this.category,
+      dueDate: data.dueDate.present ? data.dueDate.value : this.dueDate,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('Task(')
+          ..write('id: $id, ')
+          ..write('title: $title, ')
+          ..write('description: $description, ')
+          ..write('completed: $completed, ')
+          ..write('category: $category, ')
+          ..write('dueDate: $dueDate, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    title,
+    description,
+    completed,
+    category,
+    dueDate,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is Task &&
+          other.id == this.id &&
+          other.title == this.title &&
+          other.description == this.description &&
+          other.completed == this.completed &&
+          other.category == this.category &&
+          other.dueDate == this.dueDate &&
+          other.createdAt == this.createdAt);
+}
+
+class TasksCompanion extends UpdateCompanion<Task> {
+  final Value<String> id;
+  final Value<String> title;
+  final Value<String?> description;
+  final Value<bool> completed;
+  final Value<String> category;
+  final Value<DateTime?> dueDate;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const TasksCompanion({
+    this.id = const Value.absent(),
+    this.title = const Value.absent(),
+    this.description = const Value.absent(),
+    this.completed = const Value.absent(),
+    this.category = const Value.absent(),
+    this.dueDate = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  TasksCompanion.insert({
+    required String id,
+    required String title,
+    this.description = const Value.absent(),
+    this.completed = const Value.absent(),
+    this.category = const Value.absent(),
+    this.dueDate = const Value.absent(),
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       title = Value(title),
+       createdAt = Value(createdAt);
+  static Insertable<Task> custom({
+    Expression<String>? id,
+    Expression<String>? title,
+    Expression<String>? description,
+    Expression<bool>? completed,
+    Expression<String>? category,
+    Expression<DateTime>? dueDate,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (title != null) 'title': title,
+      if (description != null) 'description': description,
+      if (completed != null) 'completed': completed,
+      if (category != null) 'category': category,
+      if (dueDate != null) 'due_date': dueDate,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  TasksCompanion copyWith({
+    Value<String>? id,
+    Value<String>? title,
+    Value<String?>? description,
+    Value<bool>? completed,
+    Value<String>? category,
+    Value<DateTime?>? dueDate,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return TasksCompanion(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      description: description ?? this.description,
+      completed: completed ?? this.completed,
+      category: category ?? this.category,
+      dueDate: dueDate ?? this.dueDate,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (description.present) {
+      map['description'] = Variable<String>(description.value);
+    }
+    if (completed.present) {
+      map['completed'] = Variable<bool>(completed.value);
+    }
+    if (category.present) {
+      map['category'] = Variable<String>(category.value);
+    }
+    if (dueDate.present) {
+      map['due_date'] = Variable<DateTime>(dueDate.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TasksCompanion(')
+          ..write('id: $id, ')
+          ..write('title: $title, ')
+          ..write('description: $description, ')
+          ..write('completed: $completed, ')
+          ..write('category: $category, ')
+          ..write('dueDate: $dueDate, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $AccountsTable extends Accounts with TableInfo<$AccountsTable, Account> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $AccountsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _balanceMeta = const VerificationMeta(
+    'balance',
+  );
+  @override
+  late final GeneratedColumn<double> balance = GeneratedColumn<double>(
+    'balance',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _currencyMeta = const VerificationMeta(
+    'currency',
+  );
+  @override
+  late final GeneratedColumn<String> currency = GeneratedColumn<String>(
+    'currency',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('INR'),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    name,
+    balance,
+    currency,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'accounts';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<Account> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('balance')) {
+      context.handle(
+        _balanceMeta,
+        balance.isAcceptableOrUnknown(data['balance']!, _balanceMeta),
+      );
+    }
+    if (data.containsKey('currency')) {
+      context.handle(
+        _currencyMeta,
+        currency.isAcceptableOrUnknown(data['currency']!, _currencyMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  Account map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return Account(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      balance: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}balance'],
+      )!,
+      currency: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}currency'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $AccountsTable createAlias(String alias) {
+    return $AccountsTable(attachedDatabase, alias);
+  }
+}
+
+class Account extends DataClass implements Insertable<Account> {
+  final String id;
+  final String name;
+  final double balance;
+  final String currency;
+  final DateTime createdAt;
+  const Account({
+    required this.id,
+    required this.name,
+    required this.balance,
+    required this.currency,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['name'] = Variable<String>(name);
+    map['balance'] = Variable<double>(balance);
+    map['currency'] = Variable<String>(currency);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  AccountsCompanion toCompanion(bool nullToAbsent) {
+    return AccountsCompanion(
+      id: Value(id),
+      name: Value(name),
+      balance: Value(balance),
+      currency: Value(currency),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory Account.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return Account(
+      id: serializer.fromJson<String>(json['id']),
+      name: serializer.fromJson<String>(json['name']),
+      balance: serializer.fromJson<double>(json['balance']),
+      currency: serializer.fromJson<String>(json['currency']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'name': serializer.toJson<String>(name),
+      'balance': serializer.toJson<double>(balance),
+      'currency': serializer.toJson<String>(currency),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  Account copyWith({
+    String? id,
+    String? name,
+    double? balance,
+    String? currency,
+    DateTime? createdAt,
+  }) => Account(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    balance: balance ?? this.balance,
+    currency: currency ?? this.currency,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  Account copyWithCompanion(AccountsCompanion data) {
+    return Account(
+      id: data.id.present ? data.id.value : this.id,
+      name: data.name.present ? data.name.value : this.name,
+      balance: data.balance.present ? data.balance.value : this.balance,
+      currency: data.currency.present ? data.currency.value : this.currency,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('Account(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('balance: $balance, ')
+          ..write('currency: $currency, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, name, balance, currency, createdAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is Account &&
+          other.id == this.id &&
+          other.name == this.name &&
+          other.balance == this.balance &&
+          other.currency == this.currency &&
+          other.createdAt == this.createdAt);
+}
+
+class AccountsCompanion extends UpdateCompanion<Account> {
+  final Value<String> id;
+  final Value<String> name;
+  final Value<double> balance;
+  final Value<String> currency;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const AccountsCompanion({
+    this.id = const Value.absent(),
+    this.name = const Value.absent(),
+    this.balance = const Value.absent(),
+    this.currency = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  AccountsCompanion.insert({
+    required String id,
+    required String name,
+    this.balance = const Value.absent(),
+    this.currency = const Value.absent(),
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       name = Value(name),
+       createdAt = Value(createdAt);
+  static Insertable<Account> custom({
+    Expression<String>? id,
+    Expression<String>? name,
+    Expression<double>? balance,
+    Expression<String>? currency,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (name != null) 'name': name,
+      if (balance != null) 'balance': balance,
+      if (currency != null) 'currency': currency,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  AccountsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? name,
+    Value<double>? balance,
+    Value<String>? currency,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return AccountsCompanion(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      balance: balance ?? this.balance,
+      currency: currency ?? this.currency,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (balance.present) {
+      map['balance'] = Variable<double>(balance.value);
+    }
+    if (currency.present) {
+      map['currency'] = Variable<String>(currency.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AccountsCompanion(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('balance: $balance, ')
+          ..write('currency: $currency, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $TransactionsTable extends Transactions
+    with TableInfo<$TransactionsTable, Transaction> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $TransactionsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _accountIdMeta = const VerificationMeta(
+    'accountId',
+  );
+  @override
+  late final GeneratedColumn<String> accountId = GeneratedColumn<String>(
+    'account_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _amountMeta = const VerificationMeta('amount');
+  @override
+  late final GeneratedColumn<double> amount = GeneratedColumn<double>(
+    'amount',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _categoryMeta = const VerificationMeta(
+    'category',
+  );
+  @override
+  late final GeneratedColumn<String> category = GeneratedColumn<String>(
+    'category',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _noteMeta = const VerificationMeta('note');
+  @override
+  late final GeneratedColumn<String> note = GeneratedColumn<String>(
+    'note',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _dateMeta = const VerificationMeta('date');
+  @override
+  late final GeneratedColumn<DateTime> date = GeneratedColumn<DateTime>(
+    'date',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    accountId,
+    amount,
+    category,
+    note,
+    date,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'transactions';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<Transaction> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('account_id')) {
+      context.handle(
+        _accountIdMeta,
+        accountId.isAcceptableOrUnknown(data['account_id']!, _accountIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_accountIdMeta);
+    }
+    if (data.containsKey('amount')) {
+      context.handle(
+        _amountMeta,
+        amount.isAcceptableOrUnknown(data['amount']!, _amountMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_amountMeta);
+    }
+    if (data.containsKey('category')) {
+      context.handle(
+        _categoryMeta,
+        category.isAcceptableOrUnknown(data['category']!, _categoryMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_categoryMeta);
+    }
+    if (data.containsKey('note')) {
+      context.handle(
+        _noteMeta,
+        note.isAcceptableOrUnknown(data['note']!, _noteMeta),
+      );
+    }
+    if (data.containsKey('date')) {
+      context.handle(
+        _dateMeta,
+        date.isAcceptableOrUnknown(data['date']!, _dateMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_dateMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  Transaction map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return Transaction(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      accountId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}account_id'],
+      )!,
+      amount: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}amount'],
+      )!,
+      category: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}category'],
+      )!,
+      note: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}note'],
+      ),
+      date: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}date'],
+      )!,
+    );
+  }
+
+  @override
+  $TransactionsTable createAlias(String alias) {
+    return $TransactionsTable(attachedDatabase, alias);
+  }
+}
+
+class Transaction extends DataClass implements Insertable<Transaction> {
+  final String id;
+  final String accountId;
+  final double amount;
+  final String category;
+  final String? note;
+  final DateTime date;
+  const Transaction({
+    required this.id,
+    required this.accountId,
+    required this.amount,
+    required this.category,
+    this.note,
+    required this.date,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['account_id'] = Variable<String>(accountId);
+    map['amount'] = Variable<double>(amount);
+    map['category'] = Variable<String>(category);
+    if (!nullToAbsent || note != null) {
+      map['note'] = Variable<String>(note);
+    }
+    map['date'] = Variable<DateTime>(date);
+    return map;
+  }
+
+  TransactionsCompanion toCompanion(bool nullToAbsent) {
+    return TransactionsCompanion(
+      id: Value(id),
+      accountId: Value(accountId),
+      amount: Value(amount),
+      category: Value(category),
+      note: note == null && nullToAbsent ? const Value.absent() : Value(note),
+      date: Value(date),
+    );
+  }
+
+  factory Transaction.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return Transaction(
+      id: serializer.fromJson<String>(json['id']),
+      accountId: serializer.fromJson<String>(json['accountId']),
+      amount: serializer.fromJson<double>(json['amount']),
+      category: serializer.fromJson<String>(json['category']),
+      note: serializer.fromJson<String?>(json['note']),
+      date: serializer.fromJson<DateTime>(json['date']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'accountId': serializer.toJson<String>(accountId),
+      'amount': serializer.toJson<double>(amount),
+      'category': serializer.toJson<String>(category),
+      'note': serializer.toJson<String?>(note),
+      'date': serializer.toJson<DateTime>(date),
+    };
+  }
+
+  Transaction copyWith({
+    String? id,
+    String? accountId,
+    double? amount,
+    String? category,
+    Value<String?> note = const Value.absent(),
+    DateTime? date,
+  }) => Transaction(
+    id: id ?? this.id,
+    accountId: accountId ?? this.accountId,
+    amount: amount ?? this.amount,
+    category: category ?? this.category,
+    note: note.present ? note.value : this.note,
+    date: date ?? this.date,
+  );
+  Transaction copyWithCompanion(TransactionsCompanion data) {
+    return Transaction(
+      id: data.id.present ? data.id.value : this.id,
+      accountId: data.accountId.present ? data.accountId.value : this.accountId,
+      amount: data.amount.present ? data.amount.value : this.amount,
+      category: data.category.present ? data.category.value : this.category,
+      note: data.note.present ? data.note.value : this.note,
+      date: data.date.present ? data.date.value : this.date,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('Transaction(')
+          ..write('id: $id, ')
+          ..write('accountId: $accountId, ')
+          ..write('amount: $amount, ')
+          ..write('category: $category, ')
+          ..write('note: $note, ')
+          ..write('date: $date')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, accountId, amount, category, note, date);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is Transaction &&
+          other.id == this.id &&
+          other.accountId == this.accountId &&
+          other.amount == this.amount &&
+          other.category == this.category &&
+          other.note == this.note &&
+          other.date == this.date);
+}
+
+class TransactionsCompanion extends UpdateCompanion<Transaction> {
+  final Value<String> id;
+  final Value<String> accountId;
+  final Value<double> amount;
+  final Value<String> category;
+  final Value<String?> note;
+  final Value<DateTime> date;
+  final Value<int> rowid;
+  const TransactionsCompanion({
+    this.id = const Value.absent(),
+    this.accountId = const Value.absent(),
+    this.amount = const Value.absent(),
+    this.category = const Value.absent(),
+    this.note = const Value.absent(),
+    this.date = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  TransactionsCompanion.insert({
+    required String id,
+    required String accountId,
+    required double amount,
+    required String category,
+    this.note = const Value.absent(),
+    required DateTime date,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       accountId = Value(accountId),
+       amount = Value(amount),
+       category = Value(category),
+       date = Value(date);
+  static Insertable<Transaction> custom({
+    Expression<String>? id,
+    Expression<String>? accountId,
+    Expression<double>? amount,
+    Expression<String>? category,
+    Expression<String>? note,
+    Expression<DateTime>? date,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (accountId != null) 'account_id': accountId,
+      if (amount != null) 'amount': amount,
+      if (category != null) 'category': category,
+      if (note != null) 'note': note,
+      if (date != null) 'date': date,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  TransactionsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? accountId,
+    Value<double>? amount,
+    Value<String>? category,
+    Value<String?>? note,
+    Value<DateTime>? date,
+    Value<int>? rowid,
+  }) {
+    return TransactionsCompanion(
+      id: id ?? this.id,
+      accountId: accountId ?? this.accountId,
+      amount: amount ?? this.amount,
+      category: category ?? this.category,
+      note: note ?? this.note,
+      date: date ?? this.date,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (accountId.present) {
+      map['account_id'] = Variable<String>(accountId.value);
+    }
+    if (amount.present) {
+      map['amount'] = Variable<double>(amount.value);
+    }
+    if (category.present) {
+      map['category'] = Variable<String>(category.value);
+    }
+    if (note.present) {
+      map['note'] = Variable<String>(note.value);
+    }
+    if (date.present) {
+      map['date'] = Variable<DateTime>(date.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TransactionsCompanion(')
+          ..write('id: $id, ')
+          ..write('accountId: $accountId, ')
+          ..write('amount: $amount, ')
+          ..write('category: $category, ')
+          ..write('note: $note, ')
+          ..write('date: $date, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+abstract class _$AppDatabase extends GeneratedDatabase {
+  _$AppDatabase(QueryExecutor e) : super(e);
+  $AppDatabaseManager get managers => $AppDatabaseManager(this);
+  late final $TasksTable tasks = $TasksTable(this);
+  late final $AccountsTable accounts = $AccountsTable(this);
+  late final $TransactionsTable transactions = $TransactionsTable(this);
+  @override
+  Iterable<TableInfo<Table, Object?>> get allTables =>
+      allSchemaEntities.whereType<TableInfo<Table, Object?>>();
+  @override
+  List<DatabaseSchemaEntity> get allSchemaEntities => [
+    tasks,
+    accounts,
+    transactions,
+  ];
+}
+
+typedef $$TasksTableCreateCompanionBuilder =
+    TasksCompanion Function({
+      required String id,
+      required String title,
+      Value<String?> description,
+      Value<bool> completed,
+      Value<String> category,
+      Value<DateTime?> dueDate,
+      required DateTime createdAt,
+      Value<int> rowid,
+    });
+typedef $$TasksTableUpdateCompanionBuilder =
+    TasksCompanion Function({
+      Value<String> id,
+      Value<String> title,
+      Value<String?> description,
+      Value<bool> completed,
+      Value<String> category,
+      Value<DateTime?> dueDate,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+
+class $$TasksTableFilterComposer extends Composer<_$AppDatabase, $TasksTable> {
+  $$TasksTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get completed => $composableBuilder(
+    column: $table.completed,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get category => $composableBuilder(
+    column: $table.category,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get dueDate => $composableBuilder(
+    column: $table.dueDate,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$TasksTableOrderingComposer
+    extends Composer<_$AppDatabase, $TasksTable> {
+  $$TasksTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get completed => $composableBuilder(
+    column: $table.completed,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get category => $composableBuilder(
+    column: $table.category,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get dueDate => $composableBuilder(
+    column: $table.dueDate,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$TasksTableAnnotationComposer
+    extends Composer<_$AppDatabase, $TasksTable> {
+  $$TasksTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get completed =>
+      $composableBuilder(column: $table.completed, builder: (column) => column);
+
+  GeneratedColumn<String> get category =>
+      $composableBuilder(column: $table.category, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get dueDate =>
+      $composableBuilder(column: $table.dueDate, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$TasksTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $TasksTable,
+          Task,
+          $$TasksTableFilterComposer,
+          $$TasksTableOrderingComposer,
+          $$TasksTableAnnotationComposer,
+          $$TasksTableCreateCompanionBuilder,
+          $$TasksTableUpdateCompanionBuilder,
+          (Task, BaseReferences<_$AppDatabase, $TasksTable, Task>),
+          Task,
+          PrefetchHooks Function()
+        > {
+  $$TasksTableTableManager(_$AppDatabase db, $TasksTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$TasksTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$TasksTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$TasksTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<String?> description = const Value.absent(),
+                Value<bool> completed = const Value.absent(),
+                Value<String> category = const Value.absent(),
+                Value<DateTime?> dueDate = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => TasksCompanion(
+                id: id,
+                title: title,
+                description: description,
+                completed: completed,
+                category: category,
+                dueDate: dueDate,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String title,
+                Value<String?> description = const Value.absent(),
+                Value<bool> completed = const Value.absent(),
+                Value<String> category = const Value.absent(),
+                Value<DateTime?> dueDate = const Value.absent(),
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => TasksCompanion.insert(
+                id: id,
+                title: title,
+                description: description,
+                completed: completed,
+                category: category,
+                dueDate: dueDate,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$TasksTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $TasksTable,
+      Task,
+      $$TasksTableFilterComposer,
+      $$TasksTableOrderingComposer,
+      $$TasksTableAnnotationComposer,
+      $$TasksTableCreateCompanionBuilder,
+      $$TasksTableUpdateCompanionBuilder,
+      (Task, BaseReferences<_$AppDatabase, $TasksTable, Task>),
+      Task,
+      PrefetchHooks Function()
+    >;
+typedef $$AccountsTableCreateCompanionBuilder =
+    AccountsCompanion Function({
+      required String id,
+      required String name,
+      Value<double> balance,
+      Value<String> currency,
+      required DateTime createdAt,
+      Value<int> rowid,
+    });
+typedef $$AccountsTableUpdateCompanionBuilder =
+    AccountsCompanion Function({
+      Value<String> id,
+      Value<String> name,
+      Value<double> balance,
+      Value<String> currency,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+
+class $$AccountsTableFilterComposer
+    extends Composer<_$AppDatabase, $AccountsTable> {
+  $$AccountsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get balance => $composableBuilder(
+    column: $table.balance,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get currency => $composableBuilder(
+    column: $table.currency,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$AccountsTableOrderingComposer
+    extends Composer<_$AppDatabase, $AccountsTable> {
+  $$AccountsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get balance => $composableBuilder(
+    column: $table.balance,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get currency => $composableBuilder(
+    column: $table.currency,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$AccountsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $AccountsTable> {
+  $$AccountsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<double> get balance =>
+      $composableBuilder(column: $table.balance, builder: (column) => column);
+
+  GeneratedColumn<String> get currency =>
+      $composableBuilder(column: $table.currency, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$AccountsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $AccountsTable,
+          Account,
+          $$AccountsTableFilterComposer,
+          $$AccountsTableOrderingComposer,
+          $$AccountsTableAnnotationComposer,
+          $$AccountsTableCreateCompanionBuilder,
+          $$AccountsTableUpdateCompanionBuilder,
+          (Account, BaseReferences<_$AppDatabase, $AccountsTable, Account>),
+          Account,
+          PrefetchHooks Function()
+        > {
+  $$AccountsTableTableManager(_$AppDatabase db, $AccountsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$AccountsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$AccountsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$AccountsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<double> balance = const Value.absent(),
+                Value<String> currency = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => AccountsCompanion(
+                id: id,
+                name: name,
+                balance: balance,
+                currency: currency,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String name,
+                Value<double> balance = const Value.absent(),
+                Value<String> currency = const Value.absent(),
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => AccountsCompanion.insert(
+                id: id,
+                name: name,
+                balance: balance,
+                currency: currency,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$AccountsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $AccountsTable,
+      Account,
+      $$AccountsTableFilterComposer,
+      $$AccountsTableOrderingComposer,
+      $$AccountsTableAnnotationComposer,
+      $$AccountsTableCreateCompanionBuilder,
+      $$AccountsTableUpdateCompanionBuilder,
+      (Account, BaseReferences<_$AppDatabase, $AccountsTable, Account>),
+      Account,
+      PrefetchHooks Function()
+    >;
+typedef $$TransactionsTableCreateCompanionBuilder =
+    TransactionsCompanion Function({
+      required String id,
+      required String accountId,
+      required double amount,
+      required String category,
+      Value<String?> note,
+      required DateTime date,
+      Value<int> rowid,
+    });
+typedef $$TransactionsTableUpdateCompanionBuilder =
+    TransactionsCompanion Function({
+      Value<String> id,
+      Value<String> accountId,
+      Value<double> amount,
+      Value<String> category,
+      Value<String?> note,
+      Value<DateTime> date,
+      Value<int> rowid,
+    });
+
+class $$TransactionsTableFilterComposer
+    extends Composer<_$AppDatabase, $TransactionsTable> {
+  $$TransactionsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get accountId => $composableBuilder(
+    column: $table.accountId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get amount => $composableBuilder(
+    column: $table.amount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get category => $composableBuilder(
+    column: $table.category,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get note => $composableBuilder(
+    column: $table.note,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get date => $composableBuilder(
+    column: $table.date,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$TransactionsTableOrderingComposer
+    extends Composer<_$AppDatabase, $TransactionsTable> {
+  $$TransactionsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get accountId => $composableBuilder(
+    column: $table.accountId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get amount => $composableBuilder(
+    column: $table.amount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get category => $composableBuilder(
+    column: $table.category,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get note => $composableBuilder(
+    column: $table.note,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get date => $composableBuilder(
+    column: $table.date,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$TransactionsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $TransactionsTable> {
+  $$TransactionsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get accountId =>
+      $composableBuilder(column: $table.accountId, builder: (column) => column);
+
+  GeneratedColumn<double> get amount =>
+      $composableBuilder(column: $table.amount, builder: (column) => column);
+
+  GeneratedColumn<String> get category =>
+      $composableBuilder(column: $table.category, builder: (column) => column);
+
+  GeneratedColumn<String> get note =>
+      $composableBuilder(column: $table.note, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get date =>
+      $composableBuilder(column: $table.date, builder: (column) => column);
+}
+
+class $$TransactionsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $TransactionsTable,
+          Transaction,
+          $$TransactionsTableFilterComposer,
+          $$TransactionsTableOrderingComposer,
+          $$TransactionsTableAnnotationComposer,
+          $$TransactionsTableCreateCompanionBuilder,
+          $$TransactionsTableUpdateCompanionBuilder,
+          (
+            Transaction,
+            BaseReferences<_$AppDatabase, $TransactionsTable, Transaction>,
+          ),
+          Transaction,
+          PrefetchHooks Function()
+        > {
+  $$TransactionsTableTableManager(_$AppDatabase db, $TransactionsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$TransactionsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$TransactionsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$TransactionsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> accountId = const Value.absent(),
+                Value<double> amount = const Value.absent(),
+                Value<String> category = const Value.absent(),
+                Value<String?> note = const Value.absent(),
+                Value<DateTime> date = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => TransactionsCompanion(
+                id: id,
+                accountId: accountId,
+                amount: amount,
+                category: category,
+                note: note,
+                date: date,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String accountId,
+                required double amount,
+                required String category,
+                Value<String?> note = const Value.absent(),
+                required DateTime date,
+                Value<int> rowid = const Value.absent(),
+              }) => TransactionsCompanion.insert(
+                id: id,
+                accountId: accountId,
+                amount: amount,
+                category: category,
+                note: note,
+                date: date,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$TransactionsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $TransactionsTable,
+      Transaction,
+      $$TransactionsTableFilterComposer,
+      $$TransactionsTableOrderingComposer,
+      $$TransactionsTableAnnotationComposer,
+      $$TransactionsTableCreateCompanionBuilder,
+      $$TransactionsTableUpdateCompanionBuilder,
+      (
+        Transaction,
+        BaseReferences<_$AppDatabase, $TransactionsTable, Transaction>,
+      ),
+      Transaction,
+      PrefetchHooks Function()
+    >;
+
+class $AppDatabaseManager {
+  final _$AppDatabase _db;
+  $AppDatabaseManager(this._db);
+  $$TasksTableTableManager get tasks =>
+      $$TasksTableTableManager(_db, _db.tasks);
+  $$AccountsTableTableManager get accounts =>
+      $$AccountsTableTableManager(_db, _db.accounts);
+  $$TransactionsTableTableManager get transactions =>
+      $$TransactionsTableTableManager(_db, _db.transactions);
+}
+
+
+============================================================
+FILE: lib\core\database\database_provider.dart
+============================================================
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'app_database.dart';
+
+final databaseProvider = Provider<AppDatabase>((ref) {
+  final database = AppDatabase();
+
+  ref.onDispose(database.close);
+
+  return database;
+});
+
+============================================================
+FILE: lib\core\database\tables\account_table.dart
+============================================================
+
+import 'package:drift/drift.dart';
+
+class Accounts extends Table {
+  TextColumn get id => text()();
+
+  TextColumn get name => text()();
+
+  RealColumn get balance =>
+      real().withDefault(const Constant(0))();
+
+  TextColumn get currency =>
+      text().withDefault(const Constant('INR'))();
+
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+============================================================
+FILE: lib\core\database\tables\task_table.dart
+============================================================
+
+import 'package:drift/drift.dart';
+
+class Tasks extends Table {
+  TextColumn get id => text()();
+
+  TextColumn get title => text()();
+
+  TextColumn get description => text().nullable()();
+
+  BoolColumn get completed =>
+      boolean().withDefault(const Constant(false))();
+
+  TextColumn get category =>
+      text().withDefault(const Constant('General'))();
+
+  DateTimeColumn get dueDate => dateTime().nullable()();
+
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+============================================================
+FILE: lib\core\database\tables\transaction_table.dart
+============================================================
+
+import 'package:drift/drift.dart';
+
+class Transactions extends Table {
+  TextColumn get id => text()();
+
+  TextColumn get accountId => text()();
+
+  RealColumn get amount => real()();
+
+  TextColumn get category => text()();
+
+  TextColumn get note => text().nullable()();
+
+  DateTimeColumn get date => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+============================================================
+FILE: lib\core\providers\analytics_provider.dart
+============================================================
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../engines/analytics/analytics_engine.dart';
+
+final analyticsEngineProvider = Provider<AnalyticsEngine>(
+  (ref) => const AnalyticsEngine(),
+);
+
+============================================================
+FILE: lib\core\providers\automation_provider.dart
+============================================================
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../engines/automation/automation_engine.dart';
+
+final automationEngineProvider = Provider<AutomationEngine>(
+  (ref) => const AutomationEngine(),
+);
+
+============================================================
+FILE: lib\core\providers\calendar_provider.dart
+============================================================
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../engines/calendar/calendar_engine.dart';
+
+final calendarEngineProvider = Provider<CalendarEngine>(
+  (ref) => const CalendarEngine(),
+);
+
+============================================================
+FILE: lib\core\providers\conflict_provider.dart
+============================================================
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../engines/conflict/conflict_engine.dart';
+
+final conflictEngineProvider = Provider<ConflictEngine>(
+  (ref) => const ConflictEngine(),
+);
+
+============================================================
+FILE: lib\core\providers\search_provider.dart
+============================================================
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../engines/search/search_engine.dart';
+
+final searchEngineProvider = Provider<SearchEngine>(
+  (ref) => const SearchEngine(),
+);
+
+============================================================
+FILE: lib\core\router\app_router.dart
+============================================================
+
+import 'package:go_router/go_router.dart';
+
+import '../../features/academic/pages/academic_page.dart';
+import '../../features/dashboard/pages/dashboard_page.dart';
+import '../../features/dashboard/widgets/app_shell.dart';
+import '../../features/documents/pages/documents_page.dart';
+import '../../features/finance/pages/finance_page.dart';
+import '../../features/settings/pages/settings_page.dart';
+import '../../features/tasks/pages/tasks_page.dart';
+
+final GoRouter appRouter = GoRouter(
+  initialLocation: '/',
+  routes: [
+    ShellRoute(
+      builder: (context, state, child) {
+        return AppShell(
+          location: state.uri.toString(),
+          child: child,
+        );
+      },
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (context, state) => const DashboardPage(),
+        ),
+        GoRoute(
+          path: '/tasks',
+          builder: (context, state) => const TasksPage(),
+        ),
+        GoRoute(
+          path: '/finance',
+          builder: (context, state) => const FinancePage(),
+        ),
+        GoRoute(
+          path: '/academic',
+          builder: (context, state) => const AcademicPage(),
+        ),
+        GoRoute(
+          path: '/documents',
+          builder: (context, state) => const DocumentsPage(),
+        ),
+        GoRoute(
+          path: '/settings',
+          builder: (context, state) => const SettingsPage(),
+        ),
+      ],
+    ),
+  ],
+);
+
+============================================================
+FILE: lib\core\theme\design_tokens\app_breakpoints.dart
+============================================================
+
+import 'package:flutter/widgets.dart';
+
+final class AureusBreakpoints {
+  AureusBreakpoints._();
+
+  static const double mobile = 600;
+  static const double tablet = 900;
+  static const double desktop = 1200;
+  static const double wide = 1600;
+
+  static bool isMobile(BuildContext context) =>
+      MediaQuery.sizeOf(context).width < tablet;
+
+  static bool isTablet(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    return width >= tablet && width < desktop;
+  }
+
+  static bool isDesktop(BuildContext context) =>
+      MediaQuery.sizeOf(context).width >= desktop;
+}
+
+============================================================
+FILE: lib\core\theme\design_tokens\app_colors.dart
+============================================================
+
+import 'package:flutter/material.dart';
+
+/// Centralized color tokens used across Aureus, based on the frozen
+/// Aureus Visual Identity spec ("Quiet Luxury" â€” Deep Emerald, Soft Ivory,
+/// Muted Gold). Never use Colors.* directly inside feature modules.
+final class AppColors {
+  AppColors._();
+
+  // Brand
+  static const Color primary = Color(0xFF0E9F6E); // Deep Emerald
+  static const Color primaryDark = Color(0xFF0B7A55); // Emerald, pressed/darker
+  static const Color secondary = Color(0xFFF4EFE4); // Soft Ivory White
+  static const Color tertiary = Color(0xFFC5A253); // Muted Gold â€” rare, for emphasis only
+
+  // Status
+  static const Color success = Color(0xFF16A34A);
+  static const Color warning = Color(0xFFF59E0B);
+  static const Color error = Color(0xFFDC2626);
+  static const Color info = Color(0xFF0284C7);
+
+  // Light surfaces â€” ivory-tinted, never pure white
+  static const Color backgroundLight = Color(0xFFFAF9F5);
+  static const Color surfaceLight = Color(0xFFFFFDF9);
+  static const Color surfaceVariantLight = Color(0xFFF1EEE5);
+
+  // Dark surfaces â€” layered charcoal (Level 0 â†’ Level 3)
+  static const Color backgroundDark = Color(0xFF0E1211); // Level 0 â€” app shell
+  static const Color pageDark = Color(0xFF141817); // Level 1 â€” page background
+  static const Color surfaceDark = Color(0xFF1B2020); // Level 2 â€” cards
+  static const Color surfaceVariantDark = Color(0xFF242A29); // Level 3 â€” dialogs/popovers
+
+  // Borders
+  static const Color outline = Color(0xFFD8D3C6);
+  static const Color outlineDark = Color(0xFF313836);
+
+  // Text
+  static const Color textPrimary = Color(0xFF1B1F1E);
+  static const Color textPrimaryDark = Color(0xFFF4EFE4); // Ivory on dark surfaces
+  static const Color textSecondary = Color(0xFF6B7280);
+  static const Color textDisabled = Color(0xFF9CA3AF);
+}
+
+============================================================
+FILE: lib\core\theme\design_tokens\app_elevation.dart
+============================================================
+
+
+final class AureusElevation {
+  AureusElevation._();
+
+  static const double none = 0;
+
+  static const double xs = 1;
+
+  static const double sm = 2;
+
+  static const double md = 4;
+
+  static const double lg = 8;
+
+  static const double xl = 12;
+
+  static const double floating = 16;
+}
+
+============================================================
+FILE: lib\core\theme\design_tokens\app_icons.dart
+============================================================
+
+/// Icon size tokens for Aureus.
+///
+/// Glyphs currently come from Flutter's built-in Material icon set;
+/// these size tokens let us swap to a Lucide-based icon pack later
+/// without touching call sites.
+final class AppIconSize {
+  AppIconSize._();
+
+  static const double small = 16;
+  static const double medium = 20;
+  static const double large = 24;
+  static const double extraLarge = 32;
+}
+
+============================================================
+FILE: lib\core\theme\design_tokens\app_motion.dart
+============================================================
+
+import 'package:flutter/material.dart';
+
+final class AureusMotion {
+  AureusMotion._();
+
+  static const Duration instant =
+      Duration(milliseconds: 100);
+
+  static const Duration fast =
+      Duration(milliseconds: 200);
+
+  static const Duration normal =
+      Duration(milliseconds: 300);
+
+  static const Duration slow =
+      Duration(milliseconds: 500);
+
+  static const Curve standard =
+      Curves.easeInOutCubic;
+
+  static const Curve emphasized =
+      Curves.easeOutCubic;
+
+  static const Curve decelerate =
+      Curves.easeOut;
+
+  static const Curve accelerate =
+      Curves.easeIn;
+}
+
+============================================================
+FILE: lib\core\theme\design_tokens\app_opacity.dart
+============================================================
+
+/// Opacity tokens used across Aureus. Use these named levels instead of
+/// raw percentages or ad-hoc alpha values in widgets.
+final class AppOpacity {
+  AppOpacity._();
+
+  static const double full = 1.0;
+  static const double strong = 0.8;
+  static const double medium = 0.6;
+  static const double subtle = 0.4;
+  static const double faint = 0.2;
+  static const double ghost = 0.1;
+}
+
+============================================================
+FILE: lib\core\theme\design_tokens\app_radius.dart
+============================================================
+
+import 'package:flutter/widgets.dart';
+
+final class AppRadius {
+  AppRadius._();
+
+  static const Radius small = Radius.circular(8);
+
+  static const Radius medium = Radius.circular(12);
+
+  static const Radius large = Radius.circular(16);
+
+  static const Radius extraLarge = Radius.circular(24);
+
+  static const BorderRadius card =
+      BorderRadius.all(medium);
+
+  static const BorderRadius dialog =
+      BorderRadius.all(large);
+
+  static const BorderRadius button =
+      BorderRadius.all(medium);
+}
+
+============================================================
+FILE: lib\core\theme\design_tokens\app_spacing.dart
+============================================================
+
+import 'package:flutter/widgets.dart';
+
+final class AppSpacing {
+  AppSpacing._();
+
+  static const double xxs = 4;
+  static const double xs = 8;
+  static const double sm = 12;
+  static const double md = 16;
+  static const double lg = 20;
+  static const double xl = 24;
+  static const double xxl = 32;
+  static const double xxxl = 40;
+  static const double huge = 48;
+  static const double giant = 64;
+
+  static const EdgeInsets pagePadding = EdgeInsets.all(md);
+
+  static const EdgeInsets cardPadding = EdgeInsets.all(lg);
+}
+
+============================================================
+FILE: lib\core\theme\design_tokens\app_typography.dart
+============================================================
+
+import 'package:flutter/material.dart';
+
+final class AppTypography {
+  AppTypography._();
+
+  static const String fontFamily = 'Inter';
+
+  static const TextTheme textTheme = TextTheme(
+    displayLarge: TextStyle(
+      fontFamily: fontFamily,
+      fontSize: 48,
+      fontWeight: FontWeight.w700,
+    ),
+    displayMedium: TextStyle(
+      fontFamily: fontFamily,
+      fontSize: 40,
+      fontWeight: FontWeight.w700,
+    ),
+    headlineMedium: TextStyle(
+      fontFamily: fontFamily,
+      fontSize: 28,
+      fontWeight: FontWeight.w600,
+    ),
+    titleLarge: TextStyle(
+      fontFamily: fontFamily,
+      fontSize: 22,
+      fontWeight: FontWeight.w600,
+    ),
+    bodyLarge: TextStyle(
+      fontFamily: fontFamily,
+      fontSize: 16,
+    ),
+    bodyMedium: TextStyle(
+      fontFamily: fontFamily,
+      fontSize: 14,
+    ),
+    bodySmall: TextStyle(
+      fontFamily: fontFamily,
+      fontSize: 12,
+    ),
+    labelLarge: TextStyle(
+      fontFamily: fontFamily,
+      fontWeight: FontWeight.w600,
+      fontSize: 14,
+    ),
+  );
+}
+
+============================================================
+FILE: lib\core\theme\theme\app_theme.dart
+============================================================
+
+import 'package:flutter/material.dart';
+
+import '../design_tokens/app_colors.dart';
+import '../design_tokens/app_typography.dart';
+
+final class AureusTheme {
+  AureusTheme._();
+
+  static ThemeData get light {
+    final scheme = ColorScheme.fromSeed(
+      seedColor: AppColors.primary,
+      brightness: Brightness.light,
+    );
+
+    return ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.light,
+      colorScheme: scheme,
+      scaffoldBackgroundColor: AppColors.backgroundLight,
+      textTheme: AppTypography.textTheme,
+      dividerColor: AppColors.outline,
+      appBarTheme: const AppBarTheme(
+        elevation: 0,
+        centerTitle: false,
+        backgroundColor: AppColors.backgroundLight,
+      ),
+      cardTheme: CardThemeData(
+        elevation: 0,
+        color: AppColors.surfaceLight,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: AppColors.outline, width: 1),
+        ),
+      ),
+    );
+  }
+
+  static ThemeData get dark {
+    final scheme = ColorScheme.fromSeed(
+      seedColor: AppColors.primary,
+      brightness: Brightness.dark,
+    );
+
+    return ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.dark,
+      colorScheme: scheme,
+      scaffoldBackgroundColor: AppColors.backgroundDark,
+      textTheme: AppTypography.textTheme,
+      dividerColor: AppColors.outlineDark,
+      appBarTheme: const AppBarTheme(
+        elevation: 0,
+        centerTitle: false,
+        backgroundColor: AppColors.backgroundDark,
+      ),
+      cardTheme: CardThemeData(
+        elevation: 0,
+        color: AppColors.surfaceDark,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: AppColors.outlineDark, width: 1),
+        ),
+      ),
+    );
+  }
+}
+
+============================================================
+FILE: lib\core\theme\theme\theme_provider.dart
+============================================================
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+class ThemeModeNotifier extends Notifier<ThemeMode> {
+  @override
+  ThemeMode build() => ThemeMode.system;
+
+  void setThemeMode(ThemeMode mode) {
+    state = mode;
+  }
+}
+
+final themeModeProvider =
+    NotifierProvider<ThemeModeNotifier, ThemeMode>(
+      ThemeModeNotifier.new,
+    );
+
+============================================================
+FILE: lib\dashboard\controller\dashboard_controller.dart
+============================================================
+
+import '../models/dashboard_widget.dart';
+import '../registry/widget_registry.dart';
+
+class DashboardController {
+  DashboardController();
+
+  List<DashboardWidgetModel> get widgets =>
+      WidgetRegistry.widgets;
+
+  void register(
+    DashboardWidgetModel widget,
+  ) {
+    WidgetRegistry.register(widget);
+  }
+
+  void registerAll(
+    Iterable<DashboardWidgetModel> widgets,
+  ) {
+    WidgetRegistry.registerAll(widgets);
+  }
+
+  void unregister(String id) {
+    WidgetRegistry.unregister(id);
+  }
+
+  void clear() {
+    WidgetRegistry.clear();
+  }
+}
+
+============================================================
+FILE: lib\dashboard\models\dashboard_widget.dart
+============================================================
+
+import 'package:flutter/widgets.dart';
+
+enum DashboardWidgetSize {
+  small,
+  medium,
+  large,
+}
+
+class DashboardWidgetModel {
+  const DashboardWidgetModel({
+    required this.id,
+    required this.title,
+    required this.builder,
+    required this.size,
+    this.order = 0,
+    this.enabled = true,
+  });
+
+  final String id;
+
+  final String title;
+
+  final WidgetBuilder builder;
+
+  final DashboardWidgetSize size;
+
+  final int order;
+
+  final bool enabled;
+}
+
+============================================================
+FILE: lib\dashboard\providers\dashboard_provider.dart
+============================================================
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../controller/dashboard_controller.dart';
+
+final dashboardControllerProvider =
+    Provider<DashboardController>(
+  (ref) => DashboardController(),
+);
+
+============================================================
+FILE: lib\dashboard\registry\default_dashboard_widgets.dart
+============================================================
+
+import 'package:flutter/material.dart';
+
+import '../models/dashboard_widget.dart';
+import 'widget_registry.dart';
+
+class DefaultDashboardWidgets {
+  DefaultDashboardWidgets._();
+
+  static bool _initialized = false;
+
+  static void initialize() {
+    if (_initialized) return;
+
+    _initialized = true;
+
+    WidgetRegistry.register(
+      DashboardWidgetModel(
+        id: 'welcome',
+        title: 'Welcome',
+        size: DashboardWidgetSize.large,
+        order: 1,
+        builder: (_) => const Card(
+          child: Center(
+            child: Text('Welcome to Aureus'),
+          ),
+        ),
+      ),
+    );
+
+    WidgetRegistry.register(
+      DashboardWidgetModel(
+        id: 'status',
+        title: 'System Status',
+        size: DashboardWidgetSize.medium,
+        order: 2,
+        builder: (_) => const Card(
+          child: Center(
+            child: Text('System Ready'),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+============================================================
+FILE: lib\dashboard\registry\widget_registry.dart
+============================================================
+
+import '../models/dashboard_widget.dart';
+
+class WidgetRegistry {
+  WidgetRegistry._();
+
+  static final List<DashboardWidgetModel> _widgets = [];
+
+  static List<DashboardWidgetModel> get widgets =>
+      List.unmodifiable(_widgets);
+
+  static void register(
+    DashboardWidgetModel widget,
+  ) {
+    final exists = _widgets.any(
+      (item) => item.id == widget.id,
+    );
+
+    if (!exists) {
+      _widgets.add(widget);
+    }
+  }
+
+  static void registerAll(
+    Iterable<DashboardWidgetModel> widgets,
+  ) {
+    for (final widget in widgets) {
+      register(widget);
+    }
+  }
+
+  static void unregister(String id) {
+    _widgets.removeWhere(
+      (widget) => widget.id == id,
+    );
+  }
+
+  static void clear() {
+    _widgets.clear();
+  }
+}
+
+============================================================
+FILE: lib\engines\analytics\analytics_engine.dart
+============================================================
+
+import 'services/analytics_service.dart';
+
+class AnalyticsEngine {
+  const AnalyticsEngine({
+    this.service = const AnalyticsService(),
+  });
+
+  final AnalyticsService service;
+}
+
+============================================================
+FILE: lib\engines\analytics\models\analytics_snapshot.dart
+============================================================
+
+class AnalyticsSnapshot {
+  const AnalyticsSnapshot({
+    required this.metric,
+    required this.value,
+  });
+
+  final String metric;
+  final double value;
+}
+
+============================================================
+FILE: lib\engines\analytics\services\analytics_service.dart
+============================================================
+
+import '../models/analytics_snapshot.dart';
+
+class AnalyticsService {
+  const AnalyticsService();
+
+  double totalValue(List<AnalyticsSnapshot> snapshots) {
+    return snapshots.fold(
+      0,
+      (sum, item) => sum + item.value,
+    );
+  }
+}
+
+============================================================
+FILE: lib\engines\automation\automation_engine.dart
+============================================================
+
+import 'services/automation_service.dart';
+
+class AutomationEngine {
+  const AutomationEngine({
+    this.service = const AutomationService(),
+  });
+
+  final AutomationService service;
+}
+
+============================================================
+FILE: lib\engines\automation\models\automation_job.dart
+============================================================
+
+enum AutomationStatus {
+  pending,
+  running,
+  completed,
+  failed,
+}
+
+class AutomationJob {
+  const AutomationJob({
+    required this.id,
+    required this.name,
+    required this.status,
+  });
+
+  final String id;
+  final String name;
+  final AutomationStatus status;
+}
+
+============================================================
+FILE: lib\engines\automation\services\automation_service.dart
+============================================================
+
+import '../models/automation_job.dart';
+
+class AutomationService {
+  const AutomationService();
+
+  bool canRun(AutomationJob job) {
+    return job.status == AutomationStatus.pending;
+  }
+}
+
+============================================================
+FILE: lib\engines\calendar\calendar_engine.dart
+============================================================
+
+import 'services/calendar_service.dart';
+
+class CalendarEngine {
+  const CalendarEngine({
+    this.service = const CalendarService(),
+  });
+
+  final CalendarService service;
+}
+
+============================================================
+FILE: lib\engines\calendar\models\calendar_event.dart
+============================================================
+
+enum CalendarEventType {
+  classSession,
+  assignment,
+  exam,
+  meeting,
+  reminder,
+  custom,
+}
+
+class CalendarEvent {
+  const CalendarEvent({
+    required this.id,
+    required this.title,
+    required this.start,
+    required this.end,
+    required this.type,
+    this.description,
+    this.location,
+    this.isAllDay = false,
+  });
+
+  final String id;
+  final String title;
+  final DateTime start;
+  final DateTime end;
+  final CalendarEventType type;
+  final String? description;
+  final String? location;
+  final bool isAllDay;
+
+  Duration get duration => end.difference(start);
+
+  bool overlaps(CalendarEvent other) {
+    return start.isBefore(other.end) && end.isAfter(other.start);
+  }
+}
+
+============================================================
+FILE: lib\engines\calendar\services\calendar_service.dart
+============================================================
+
+import '../models/calendar_event.dart';
+
+class CalendarService {
+  const CalendarService();
+
+  List<CalendarEvent> eventsForDay(
+    DateTime day,
+    List<CalendarEvent> events,
+  ) {
+    return events.where((event) {
+      return event.start.year == day.year &&
+          event.start.month == day.month &&
+          event.start.day == day.day;
+    }).toList();
+  }
+}
+
+============================================================
+FILE: lib\engines\conflict\conflict_engine.dart
+============================================================
+
+import 'services/conflict_service.dart';
+
+class ConflictEngine {
+  const ConflictEngine({
+    this.service = const ConflictService(),
+  });
+
+  final ConflictService service;
+}
+
+============================================================
+FILE: lib\engines\conflict\models\conflict.dart
+============================================================
+
+class Conflict {
+  const Conflict({
+    required this.id,
+    required this.title,
+    required this.description,
+  });
+
+  final String id;
+  final String title;
+  final String description;
+}
+
+============================================================
+FILE: lib\engines\conflict\services\conflict_service.dart
+============================================================
+
+import '../../calendar/models/calendar_event.dart';
+import '../models/conflict.dart';
+
+class ConflictService {
+  const ConflictService();
+
+  List<Conflict> detect(
+    List<CalendarEvent> events,
+  ) {
+    final conflicts = <Conflict>[];
+
+    for (var i = 0; i < events.length; i++) {
+      for (var j = i + 1; j < events.length; j++) {
+        if (events[i].overlaps(events[j])) {
+          conflicts.add(
+            Conflict(
+              id: '${events[i].id}-${events[j].id}',
+              title: 'Schedule Conflict',
+              description:
+                  '${events[i].title} overlaps ${events[j].title}',
+            ),
+          );
+        }
+      }
+    }
+
+    return conflicts;
+  }
+}
+
+============================================================
+FILE: lib\engines\search\models\search_result.dart
+============================================================
+
+class SearchResult {
+  const SearchResult({
+    required this.id,
+    required this.title,
+    required this.subtitle,
+    required this.source,
+  });
+
+  final String id;
+  final String title;
+  final String subtitle;
+  final String source;
+}
+
+============================================================
+FILE: lib\engines\search\search_engine.dart
+============================================================
+
+import 'services/search_service.dart';
+
+class SearchEngine {
+  const SearchEngine({
+    this.service = const SearchService(),
+  });
+
+  final SearchService service;
+}
+
+============================================================
+FILE: lib\engines\search\services\search_service.dart
+============================================================
+
+import '../models/search_result.dart';
+
+class SearchService {
+  const SearchService();
+
+  List<SearchResult> search(
+    String query,
+    List<SearchResult> items,
+  ) {
+    final q = query.toLowerCase();
+
+    return items.where((item) {
+      return item.title.toLowerCase().contains(q) ||
+          item.subtitle.toLowerCase().contains(q);
+    }).toList();
+  }
+}
+
+============================================================
+FILE: lib\features\academic\pages\academic_page.dart
+============================================================
+
+import 'package:flutter/material.dart';
+
+class AcademicPage extends StatelessWidget {
+  const AcademicPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Academic')),
+      body: const _ComingSoon(
+        message: 'Academic OS arrives in Chats 6â€“7 of the roadmap.',
+      ),
+    );
+  }
+}
+
+class _ComingSoon extends StatelessWidget {
+  const _ComingSoon({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Text(
+          message,
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.bodyLarge,
+        ),
+      ),
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\dashboard\components\dashboard_grid.dart
+============================================================
+
+import 'package:flutter/material.dart';
+
+import '../../../dashboard/providers/dashboard_provider.dart';
+import '../../../core/theme/design_tokens/app_spacing.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'widget_shell.dart';
+
+class DashboardGrid extends ConsumerWidget {
+  const DashboardGrid({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final controller = ref.watch(
+      dashboardControllerProvider,
+    );
+
+    final widgets = controller.widgets.where(
+      (widget) => widget.enabled,
+    ).toList();
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        int crossAxisCount = 1;
+
+        if (constraints.maxWidth >= 1500) {
+          crossAxisCount = 4;
+        } else if (constraints.maxWidth >= 1200) {
+          crossAxisCount = 3;
+        } else if (constraints.maxWidth >= 700) {
+          crossAxisCount = 2;
+        }
+
+        if (widgets.isEmpty) {
+          return const Center(
+            child: Text(
+              'No dashboard widgets registered.',
+            ),
+          );
+        }
+
+        return GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: widgets.length,
+          gridDelegate:
+              SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: crossAxisCount,
+            crossAxisSpacing: AppSpacing.lg,
+            mainAxisSpacing: AppSpacing.lg,
+            childAspectRatio: 1.5,
+          ),
+          itemBuilder: (context, index) {
+            final widgetData = widgets[index];
+
+            return WidgetShell(
+              title: widgetData.title,
+              child: widgetData.builder(context),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\dashboard\components\dashboard_header.dart
+============================================================
+
+import 'package:flutter/material.dart';
+
+import '../../../core/theme/design_tokens/app_spacing.dart';
+import '../../../core/theme/design_tokens/app_typography.dart';
+
+class DashboardHeader extends StatelessWidget {
+  const DashboardHeader({
+    super.key,
+    required this.title,
+    this.subtitle,
+    this.trailing,
+  });
+
+  final String title;
+  final String? subtitle;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.lg,
+        vertical: AppSpacing.md,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: AppTypography.textTheme.headlineMedium,
+                ),
+                if (subtitle != null) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    subtitle!,
+                    style: AppTypography.textTheme.bodyMedium,
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (trailing != null) ...[
+            trailing!,
+        ],
+        ],
+      ),
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\dashboard\components\widget_shell.dart
+============================================================
+
+import 'package:flutter/material.dart';
+
+import '../../../core/theme/design_tokens/app_elevation.dart';
+import '../../../core/theme/design_tokens/app_radius.dart';
+import '../../../core/theme/design_tokens/app_spacing.dart';
+
+class WidgetShell extends StatelessWidget {
+  const WidgetShell({
+    super.key,
+    required this.title,
+    required this.child,
+    this.actions,
+  });
+
+  final String title;
+  final Widget child;
+  final List<Widget>? actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Card(
+      elevation: AureusElevation.sm,
+      shape: RoundedRectangleBorder(
+        borderRadius: AppRadius.card,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(
+          AppSpacing.lg,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    title,
+                    style: theme.textTheme.titleLarge,
+                  ),
+                ),
+                if (actions != null)
+                  ...actions!,
+              ],
+            ),
+
+            const SizedBox(
+              height: AppSpacing.md,
+            ),
+
+            Expanded(
+              child: child,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\dashboard\layouts\dashboard_layout.dart
+============================================================
+
+import 'package:flutter/material.dart';
+
+import '../../../core/theme/design_tokens/app_spacing.dart';
+import '../components/dashboard_grid.dart';
+import '../components/dashboard_header.dart';
+
+class DashboardLayout extends StatelessWidget {
+  const DashboardLayout({
+    super.key,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(
+        AppSpacing.lg,
+      ),
+      child: Column(
+        crossAxisAlignment:
+            CrossAxisAlignment.start,
+        children: const [
+          DashboardHeader(
+            title: 'Dashboard',
+            subtitle:
+                'Welcome back to Aureus.',
+          ),
+
+          SizedBox(
+            height: AppSpacing.xl,
+          ),
+
+          DashboardGrid(),
+        ],
+      ),
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\dashboard\pages\dashboard_page.dart
+============================================================
+
+import 'package:flutter/material.dart';
+
+import '../layouts/dashboard_layout.dart';
+
+class DashboardPage extends StatelessWidget {
+  const DashboardPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const DashboardLayout();
+  }
+}
+
+============================================================
+FILE: lib\features\dashboard\widgets\app_shell.dart
+============================================================
+
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import 'app_sidebar.dart';
+
+class NavItem {
+  const NavItem({
+    required this.path,
+    required this.icon,
+    required this.selectedIcon,
+    required this.label,
+  });
+
+  final String path;
+  final IconData icon;
+  final IconData selectedIcon;
+  final String label;
+}
+
+const List<NavItem> aureusNavItems = [
+  NavItem(
+    path: '/',
+    icon: Icons.dashboard_outlined,
+    selectedIcon: Icons.dashboard,
+    label: 'Dashboard',
+  ),
+  NavItem(
+    path: '/tasks',
+    icon: Icons.task_outlined,
+    selectedIcon: Icons.task,
+    label: 'Tasks',
+  ),
+  NavItem(
+    path: '/finance',
+    icon: Icons.account_balance_wallet_outlined,
+    selectedIcon: Icons.account_balance_wallet,
+    label: 'Finance',
+  ),
+  NavItem(
+    path: '/academic',
+    icon: Icons.school_outlined,
+    selectedIcon: Icons.school,
+    label: 'Academic',
+  ),
+  NavItem(
+    path: '/documents',
+    icon: Icons.folder_outlined,
+    selectedIcon: Icons.folder,
+    label: 'Documents',
+  ),
+  NavItem(
+    path: '/settings',
+    icon: Icons.settings_outlined,
+    selectedIcon: Icons.settings,
+    label: 'Settings',
+  ),
+];
+
+class AppShell extends StatelessWidget {
+  const AppShell({
+    super.key,
+    required this.location,
+    required this.child,
+  });
+
+  final String location;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final selectedIndex = aureusNavItems.indexWhere(
+      (item) => item.path == location,
+    );
+
+    return Scaffold(
+      body: Row(
+        children: [
+          AppSidebar(
+            selectedIndex: selectedIndex < 0 ? 0 : selectedIndex,
+            items: aureusNavItems,
+            onSelected: (index) {
+              context.go(aureusNavItems[index].path);
+            },
+          ),
+          const VerticalDivider(width: 1),
+          Expanded(child: child),
+        ],
+      ),
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\dashboard\widgets\app_sidebar.dart
+============================================================
+
+import 'package:flutter/material.dart';
+
+import 'app_shell.dart';
+
+class AppSidebar extends StatelessWidget {
+  const AppSidebar({
+    super.key,
+    required this.selectedIndex,
+    required this.items,
+    required this.onSelected,
+  });
+
+  final int selectedIndex;
+  final List<NavItem> items;
+  final ValueChanged<int> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return NavigationRail(
+      selectedIndex: selectedIndex,
+      labelType: NavigationRailLabelType.all,
+      onDestinationSelected: onSelected,
+      destinations: items
+          .map(
+            (item) => NavigationRailDestination(
+              icon: Icon(item.icon),
+              selectedIcon: Icon(item.selectedIcon),
+              label: Text(item.label),
+            ),
+          )
+          .toList(),
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\dev\component_showcase_page.dart
+============================================================
+
+import 'package:flutter/material.dart';
+
+import '../../shared/components/buttons/aureus_button.dart';
+import '../../shared/components/cards/aureus_card.dart';
+import '../../shared/components/text_fields/aureus_text_field.dart';
+
+class ComponentShowcasePage extends StatelessWidget {
+  const ComponentShowcasePage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text("Aureus Design System"),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(24),
+        children: [
+
+          const Text(
+            "Buttons",
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+
+          const SizedBox(height: 16),
+
+          AureusButton(
+            label: "Primary Button",
+            onPressed: () {},
+          ),
+
+          const SizedBox(height: 24),
+
+          const Text(
+            "Cards",
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+
+          const SizedBox(height: 16),
+
+          const AureusCard(
+            child: Text(
+              "This is Aureus Card.",
+            ),
+          ),
+
+          const SizedBox(height: 24),
+
+          const Text(
+            "Text Fields",
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+
+          const SizedBox(height: 16),
+
+          const AureusTextField(
+            label: "Email",
+            hint: "Enter email",
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\documents\pages\documents_page.dart
+============================================================
+
+import 'package:flutter/material.dart';
+
+class DocumentsPage extends StatelessWidget {
+  const DocumentsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Documents')),
+      body: const _ComingSoon(
+        message: 'Documents OS is built in Chat 5 of the roadmap.',
+      ),
+    );
+  }
+}
+
+class _ComingSoon extends StatelessWidget {
+  const _ComingSoon({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Text(
+          message,
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.bodyLarge,
+        ),
+      ),
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\finance\pages\finance_page.dart
+============================================================
+
+import 'package:flutter/material.dart';
+
+class FinancePage extends StatelessWidget {
+  const FinancePage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Finance')),
+      body: const _ComingSoon(
+        message: 'Finance is coming in Chat 2 of the roadmap.',
+      ),
+    );
+  }
+}
+
+class _ComingSoon extends StatelessWidget {
+  const _ComingSoon({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Text(
+          message,
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.bodyLarge,
+        ),
+      ),
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\settings\pages\settings_page.dart
+============================================================
+
+import 'package:flutter/material.dart';
+
+class SettingsPage extends StatelessWidget {
+  const SettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Settings')),
+      body: const _ComingSoon(
+        message: 'Settings & personalization land in Chat 9 of the roadmap.',
+      ),
+    );
+  }
+}
+
+class _ComingSoon extends StatelessWidget {
+  const _ComingSoon({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Text(
+          message,
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.bodyLarge,
+        ),
+      ),
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\tasks\components\task_item.dart
+============================================================
+
+import 'package:flutter/material.dart';
+
+import '../../../core/database/app_database.dart';
+
+class TaskItem extends StatelessWidget {
+  const TaskItem({
+    super.key,
+    required this.task,
+    required this.onToggleCompleted,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final Task task;
+
+  final VoidCallback onToggleCompleted;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Card(
+      margin: const EdgeInsets.symmetric(
+        horizontal: 4,
+        vertical: 6,
+      ),
+      child: ListTile(
+        leading: IconButton(
+          tooltip: task.completed
+              ? 'Mark as Incomplete'
+              : 'Mark as Complete',
+          icon: Icon(
+            task.completed
+                ? Icons.check_circle
+                : Icons.radio_button_unchecked,
+            color: task.completed
+                ? theme.colorScheme.primary
+                : null,
+          ),
+          onPressed: onToggleCompleted,
+        ),
+
+        title: Text(
+          task.title,
+          style: TextStyle(
+            decoration: task.completed
+                ? TextDecoration.lineThrough
+                : null,
+          ),
+        ),
+
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(task.category),
+
+            if (task.description != null &&
+                task.description!.trim().isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(task.description!),
+              ),
+
+            if (task.dueDate != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  'Due: ${task.dueDate!.day}/${task.dueDate!.month}/${task.dueDate!.year}',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+          ],
+        ),
+
+        trailing: PopupMenuButton<String>(
+          onSelected: (value) {
+            switch (value) {
+              case 'edit':
+                onEdit();
+                break;
+
+              case 'delete':
+                onDelete();
+                break;
+            }
+          },
+          itemBuilder: (context) => const [
+            PopupMenuItem(
+              value: 'edit',
+              child: Row(
+                children: [
+                  Icon(Icons.edit_outlined),
+                  SizedBox(width: 12),
+                  Text('Edit'),
+                ],
+              ),
+            ),
+            PopupMenuItem(
+              value: 'delete',
+              child: Row(
+                children: [
+                  Icon(Icons.delete_outline),
+                  SizedBox(width: 12),
+                  Text('Delete'),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\tasks\components\task_list.dart
+============================================================
+
+import 'package:flutter/material.dart';
+
+import '../../../core/database/app_database.dart';
+import 'task_item.dart';
+
+class TaskList extends StatelessWidget {
+  const TaskList({
+    super.key,
+    required this.tasks,
+    required this.onToggleCompleted,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final List<Task> tasks;
+
+  final ValueChanged<Task> onToggleCompleted;
+  final ValueChanged<Task> onEdit;
+  final ValueChanged<Task> onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    if (tasks.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: const [
+            Icon(
+              Icons.task_alt,
+              size: 72,
+            ),
+            SizedBox(height: 16),
+            Text(
+              'No tasks found',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            SizedBox(height: 8),
+            Text(
+              'Create your first task using the button above.',
+            ),
+          ],
+        ),
+      );
+    }
+
+    return ListView.separated(
+      itemCount: tasks.length,
+      separatorBuilder: (context, index) => const SizedBox(height: 4),
+      itemBuilder: (context, index) {
+        final task = tasks[index];
+
+        return TaskItem(
+          task: task,
+          onToggleCompleted: () => onToggleCompleted(task),
+          onEdit: () => onEdit(task),
+          onDelete: () => onDelete(task),
+        );
+      },
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\tasks\components\task_toolbar.dart
+============================================================
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../shared/providers/task_provider.dart';
+import '../models/task_view_filter.dart';
+
+class TaskToolbar extends ConsumerStatefulWidget {
+  const TaskToolbar({
+    super.key,
+    required this.selected,
+    required this.onChanged,
+  });
+
+  final TaskViewFilter selected;
+  final ValueChanged<TaskViewFilter> onChanged;
+
+  @override
+  ConsumerState<TaskToolbar> createState() =>
+      _TaskToolbarState();
+}
+
+class _TaskToolbarState
+    extends ConsumerState<TaskToolbar> {
+  late final TextEditingController _searchController;
+
+  @override
+  void initState() {
+    super.initState();
+
+    _searchController = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment:
+          CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 350,
+          child: TextField(
+            controller: _searchController,
+            onChanged: (value) {
+                ref
+                    .read(
+                        taskSearchProvider.notifier,
+                    )
+                    .setQuery(value);
+
+                setState(() {});
+                },
+            decoration: InputDecoration(
+              hintText: 'Search tasks...',
+              prefixIcon:
+                  const Icon(Icons.search),
+              suffixIcon:
+                  _searchController.text.isEmpty
+                      ? null
+                      : IconButton(
+                          icon: const Icon(
+                            Icons.clear,
+                          ),
+                          onPressed: () {
+                            _searchController
+                                .clear();
+
+                            ref
+                                .read(
+                                  taskSearchProvider
+                                      .notifier,
+                                )
+                                .clear();
+
+                            setState(() {});
+                          },
+                        ),
+              border:
+                  const OutlineInputBorder(),
+            ),
+          ),
+        ),
+
+        const SizedBox(height: 16),
+
+        Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          children: TaskViewFilter.values
+              .map(
+                (filter) => ChoiceChip(
+                  label: Text(filter.name),
+                  selected:
+                      widget.selected ==
+                      filter,
+                  onSelected: (_) =>
+                      widget.onChanged(filter),
+                ),
+              )
+              .toList(),
+        ),
+      ],
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\tasks\controllers\task_controller.dart
+============================================================
+
+import 'package:drift/drift.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../../core/database/app_database.dart';
+import '../../../shared/providers/task_provider.dart';
+import '../../../shared/repositories/task_repository.dart';
+
+final taskControllerProvider = Provider<TaskController>((ref) {
+  return TaskController(ref);
+});
+
+class TaskController {
+  TaskController(this.ref);
+
+  final Ref ref;
+
+  final Uuid _uuid = const Uuid();
+
+  TaskRepository get _repository =>
+      ref.read(taskRepositoryProvider);
+
+  Future<void> createTask({
+    required String title,
+    String? description,
+    String category = 'General',
+    DateTime? dueDate,
+  }) async {
+    final companion = TasksCompanion.insert(
+      id: _uuid.v4(),
+      title: title.trim(),
+      description: Value(description),
+      category: Value(category),
+      dueDate: Value(dueDate),
+      createdAt: DateTime.now(),
+    );
+
+    await _repository.insertTask(companion);
+
+    ref.invalidate(taskListProvider);
+  }
+
+  Future<void> updateTask({
+  required Task task,
+  required String title,
+  String? description,
+  required String category,
+  DateTime? dueDate,
+}) async {
+  final updatedTask = task.copyWith(
+    title: title.trim(),
+    description: Value(description),
+    category: category.trim(),
+    dueDate: Value(dueDate),
+  );
+
+  await _repository.updateTask(updatedTask);
+
+  ref.invalidate(taskListProvider);
+}
+
+  Future<void> deleteTask(String id) async {
+    await _repository.deleteTask(id);
+
+    ref.invalidate(taskListProvider);
+  }
+
+  Future<void> toggleCompleted(Task task) async {
+    final updated = task.copyWith(
+      completed: !task.completed,
+    );
+
+    await _repository.updateTask(updated);
+
+    ref.invalidate(taskListProvider);
+  }
+}
+
+============================================================
+FILE: lib\features\tasks\models\task_view_filter.dart
+============================================================
+
+enum TaskViewFilter {
+  all,
+  today,
+  upcoming,
+  completed,
+}
+
+============================================================
+FILE: lib\features\tasks\pages\tasks_page.dart
+============================================================
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/database/app_database.dart';
+import '../../../shared/providers/task_provider.dart';
+import '../components/task_list.dart';
+import '../components/task_toolbar.dart';
+import '../controllers/task_controller.dart';
+import '../widgets/task_form_dialog.dart';
+
+class TasksPage extends ConsumerWidget {
+  const TasksPage({super.key});
+
+  Future<void> _deleteTask(
+    BuildContext context,
+    WidgetRef ref,
+    Task task,
+  ) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Delete Task'),
+          content: Text(
+            'Delete "${task.title}"?\n\nThis action cannot be undone.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Delete'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirm != true) return;
+
+    await ref
+        .read(taskControllerProvider)
+        .deleteTask(task.id);
+
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Task deleted'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _toggleTask(
+    WidgetRef ref,
+    Task task,
+  ) async {
+    await ref
+        .read(taskControllerProvider)
+        .toggleCompleted(task);
+  }
+
+  void _editTask(
+  BuildContext context,
+  Task task,
+) {
+  TaskFormDialog.show(
+    context,
+    task: task,
+  );
+}
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final filter = ref.watch(taskFilterProvider);
+    final tasks = ref.watch(taskListProvider);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Tasks'),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: FilledButton.icon(
+              onPressed: () {
+                TaskFormDialog.show(context);
+              },
+              icon: const Icon(Icons.add),
+              label: const Text('New Task'),
+            ),
+          ),
+        ],
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [
+            TaskToolbar(
+              selected: filter,
+              onChanged: (value) {
+                ref
+                    .read(taskFilterProvider.notifier)
+                    .setFilter(value);
+              },
+            ),
+
+            const SizedBox(height: 16),
+
+            Expanded(
+              child: tasks.when(
+                data: (items) {
+                  return TaskList(
+                    tasks: items,
+
+                    onToggleCompleted: (task) {
+                      _toggleTask(ref, task);
+                    },
+
+                    onEdit: (task) {
+                      _editTask(context, task);
+                    },
+
+                    onDelete: (task) {
+                      _deleteTask(
+                        context,
+                        ref,
+                        task,
+                      );
+                    },
+                  );
+                },
+
+                loading: () => const Center(
+                  child: CircularProgressIndicator(),
+                ),
+
+                error: (error, _) => Center(
+                  child: Text(
+                    error.toString(),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\tasks\widgets\task_form_dialog.dart
+============================================================
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/database/app_database.dart';
+import '../controllers/task_controller.dart';
+
+class TaskFormDialog extends ConsumerStatefulWidget {
+  const TaskFormDialog({
+    super.key,
+    this.task,
+  });
+
+  final Task? task;
+
+  static Future<void> show(
+    BuildContext context, {
+    Task? task,
+  }) {
+    return showDialog(
+      context: context,
+      builder: (_) => TaskFormDialog(task: task),
+    );
+  }
+
+  @override
+  ConsumerState<TaskFormDialog> createState() =>
+      _TaskFormDialogState();
+}
+
+class _TaskFormDialogState
+    extends ConsumerState<TaskFormDialog> {
+  final _formKey = GlobalKey<FormState>();
+
+  late final TextEditingController _titleController;
+  late final TextEditingController _descriptionController;
+  late final TextEditingController _categoryController;
+
+  DateTime? _dueDate;
+
+  bool _saving = false;
+
+  bool get _isEditing => widget.task != null;
+
+  @override
+  void initState() {
+    super.initState();
+
+    final task = widget.task;
+
+    _titleController = TextEditingController(
+      text: task?.title ?? '',
+    );
+
+    _descriptionController = TextEditingController(
+      text: task?.description ?? '',
+    );
+
+    _categoryController = TextEditingController(
+      text: task?.category ?? 'General',
+    );
+
+    _dueDate = task?.dueDate;
+  }
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    _descriptionController.dispose();
+    _categoryController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDate() async {
+    final selected = await showDatePicker(
+      context: context,
+      initialDate: _dueDate ?? DateTime.now(),
+      firstDate: DateTime(2024),
+      lastDate: DateTime(2100),
+    );
+
+    if (selected == null) return;
+
+    setState(() {
+      _dueDate = selected;
+    });
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) {
+      return;
+    }
+
+    setState(() {
+      _saving = true;
+    });
+
+    final description =
+        _descriptionController.text.trim().isEmpty
+            ? null
+            : _descriptionController.text.trim();
+
+    if (_isEditing) {
+      await ref.read(taskControllerProvider).updateTask(
+            task: widget.task!,
+            title: _titleController.text,
+            description: description,
+            category: _categoryController.text.trim(),
+            dueDate: _dueDate,
+          );
+    } else {
+      await ref.read(taskControllerProvider).createTask(
+            title: _titleController.text,
+            description: description,
+            category: _categoryController.text.trim(),
+            dueDate: _dueDate,
+          );
+    }
+
+    if (!mounted) return;
+
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(
+        _isEditing ? 'Edit Task' : 'New Task',
+      ),
+      content: SizedBox(
+        width: 450,
+        child: Form(
+          key: _formKey,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  controller: _titleController,
+                  decoration: const InputDecoration(
+                    labelText: 'Title',
+                  ),
+                  validator: (value) {
+                    if (value == null ||
+                        value.trim().isEmpty) {
+                      return 'Enter a title';
+                    }
+
+                    return null;
+                  },
+                ),
+
+                const SizedBox(height: 16),
+
+                TextFormField(
+                  controller: _descriptionController,
+                  decoration: const InputDecoration(
+                    labelText: 'Description',
+                  ),
+                  maxLines: 3,
+                ),
+
+                const SizedBox(height: 16),
+
+                TextFormField(
+                  controller: _categoryController,
+                  decoration: const InputDecoration(
+                    labelText: 'Category',
+                  ),                ),
+
+                const SizedBox(height: 16),
+
+                FilledButton.icon(
+                  onPressed: _saving ? null : _pickDate,
+                  icon: const Icon(Icons.calendar_today),
+                  label: Text(
+                    _dueDate == null
+                        ? 'Pick Due Date'
+                        : _dueDate!
+                            .toLocal()
+                            .toString()
+                            .split(' ')
+                            .first,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving
+              ? null
+              : () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _saving ? null : _save,
+          child: Text(
+            _isEditing ? 'Update' : 'Create',
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+============================================================
+FILE: lib\main.dart
+============================================================
+
+import 'app/bootstrap.dart';
+
+void main() {
+  bootstrap();
+}
+
+============================================================
+FILE: lib\shared\components\buttons\aureus_button.dart
+============================================================
+
+import 'package:flutter/material.dart';
+
+class AureusButton extends StatelessWidget {
+  final String label;
+  final VoidCallback? onPressed;
+  final IconData? icon;
+  final bool isLoading;
+  final bool expanded;
+
+  const AureusButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.icon,
+    this.isLoading = false,
+    this.expanded = true,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final child = isLoading
+        ? const SizedBox(
+            width: 20,
+            height: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          )
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 18),
+                const SizedBox(width: 8),
+              ],
+              Text(label),
+            ],
+          );
+
+    final button = FilledButton(
+      onPressed: isLoading ? null : onPressed,
+      child: child,
+    );
+
+    return expanded
+        ? SizedBox(
+            width: double.infinity,
+            child: button,
+          )
+        : button;
+  }
+}
+
+============================================================
+FILE: lib\shared\components\cards\aureus_card.dart
+============================================================
+
+import 'package:flutter/material.dart';
+
+class AureusCard extends StatelessWidget {
+  final Widget child;
+  final EdgeInsetsGeometry? padding;
+  final VoidCallback? onTap;
+  final double? width;
+  final double? height;
+
+  const AureusCard({
+    super.key,
+    required this.child,
+    this.padding,
+    this.onTap,
+    this.width,
+    this.height,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final card = Card(
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: padding ?? const EdgeInsets.all(20),
+        child: child,
+      ),
+    );
+
+    final content = SizedBox(
+      width: width,
+      height: height,
+      child: card,
+    );
+
+    if (onTap == null) {
+      return content;
+    }
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onTap,
+      child: content,
+    );
+  }
+}
+
+============================================================
+FILE: lib\shared\components\text_fields\aureus_text_field.dart
+============================================================
+
+import 'package:flutter/material.dart';
+
+class AureusTextField extends StatelessWidget {
+  final TextEditingController? controller;
+  final String label;
+  final String? hint;
+  final IconData? prefixIcon;
+  final IconData? suffixIcon;
+  final VoidCallback? onSuffixPressed;
+  final bool obscureText;
+  final TextInputType keyboardType;
+  final String? Function(String?)? validator;
+  final ValueChanged<String>? onChanged;
+
+  const AureusTextField({
+    super.key,
+    this.controller,
+    required this.label,
+    this.hint,
+    this.prefixIcon,
+    this.suffixIcon,
+    this.onSuffixPressed,
+    this.obscureText = false,
+    this.keyboardType = TextInputType.text,
+    this.validator,
+    this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return TextFormField(
+      controller: controller,
+      obscureText: obscureText,
+      keyboardType: keyboardType,
+      validator: validator,
+      onChanged: onChanged,
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: hint,
+        prefixIcon:
+            prefixIcon != null ? Icon(prefixIcon) : null,
+        suffixIcon: suffixIcon != null
+            ? IconButton(
+                onPressed: onSuffixPressed,
+                icon: Icon(suffixIcon),
+              )
+            : null,
+      ),
+    );
+  }
+}
+
+============================================================
+FILE: lib\shared\providers\finance_provider.dart
+============================================================
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/database/app_database.dart';
+import '../../core/database/database_provider.dart';
+import '../repositories/finance_repository.dart';
+
+final financeRepositoryProvider =
+    Provider<FinanceRepository>((ref) {
+  return FinanceRepository(
+    ref.watch(databaseProvider),
+  );
+});
+
+final accountsProvider =
+    FutureProvider<List<Account>>((ref) async {
+  return ref
+      .watch(financeRepositoryProvider)
+      .getAccounts();
+});
+
+final transactionsProvider =
+    FutureProvider<List<Transaction>>((ref) async {
+  return ref
+      .watch(financeRepositoryProvider)
+      .getTransactions();
+});
+
+============================================================
+FILE: lib\shared\providers\task_provider.dart
+============================================================
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/database/app_database.dart';
+import '../../core/database/database_provider.dart';
+import '../../features/tasks/models/task_view_filter.dart';
+import '../repositories/task_repository.dart';
+
+/// Repository
+
+final taskRepositoryProvider = Provider<TaskRepository>((ref) {
+  return TaskRepository(
+    ref.watch(databaseProvider),
+  );
+});
+
+/// Current Filter
+
+class TaskFilterNotifier extends Notifier<TaskViewFilter> {
+  @override
+  TaskViewFilter build() {
+    return TaskViewFilter.all;
+  }
+
+  void setFilter(TaskViewFilter filter) {
+    state = filter;
+  }
+}
+
+final taskFilterProvider =
+    NotifierProvider<TaskFilterNotifier, TaskViewFilter>(
+  TaskFilterNotifier.new,
+);
+
+/// Search Query
+
+class TaskSearchNotifier extends Notifier<String> {
+  @override
+  String build() => '';
+
+  void setQuery(String value) {
+    state = value;
+  }
+
+  void clear() {
+    state = '';
+  }
+}
+
+final taskSearchProvider =
+    NotifierProvider<TaskSearchNotifier, String>(
+  TaskSearchNotifier.new,
+);
+
+/// Sorting
+
+List<Task> _sortTasks(List<Task> tasks) {
+  final now = DateTime.now();
+
+  final today = DateTime(
+    now.year,
+    now.month,
+    now.day,
+  );
+
+  final sorted = [...tasks];
+
+  sorted.sort((a, b) {
+    int priority(Task task) {
+      if (task.completed) return 4;
+      if (task.dueDate == null) return 3;
+
+      final due = DateTime(
+        task.dueDate!.year,
+        task.dueDate!.month,
+        task.dueDate!.day,
+      );
+
+      if (due.isBefore(today)) return 0;
+      if (due == today) return 1;
+
+      return 2;
+    }
+
+    final pa = priority(a);
+    final pb = priority(b);
+
+    if (pa != pb) {
+      return pa.compareTo(pb);
+    }
+
+    if (a.dueDate == null && b.dueDate == null) {
+      return a.createdAt.compareTo(b.createdAt);
+    }
+
+    if (a.dueDate == null) return 1;
+    if (b.dueDate == null) return -1;
+
+    return a.dueDate!.compareTo(b.dueDate!);
+  });
+
+  return sorted;
+}
+
+/// Task List
+
+final taskListProvider = FutureProvider<List<Task>>((ref) async {
+  final repository = ref.watch(taskRepositoryProvider);
+
+  final filter = ref.watch(taskFilterProvider);
+
+  final search =
+      ref.watch(taskSearchProvider).trim().toLowerCase();
+
+  final allTasks = await repository.getAllTasks();
+
+  List<Task> filtered;
+
+  switch (filter) {
+    case TaskViewFilter.all:
+      filtered = allTasks;
+      break;
+
+    case TaskViewFilter.completed:
+      filtered =
+          allTasks.where((t) => t.completed).toList();
+      break;
+
+    case TaskViewFilter.today:
+      final today = DateTime.now();
+
+      filtered = allTasks.where((task) {
+        if (task.dueDate == null) return false;
+
+        final due = task.dueDate!;
+
+        return due.year == today.year &&
+            due.month == today.month &&
+            due.day == today.day;
+      }).toList();
+
+      break;
+
+    case TaskViewFilter.upcoming:
+      final now = DateTime.now();
+
+      filtered = allTasks.where((task) {
+        return task.dueDate != null &&
+            task.dueDate!.isAfter(now);
+      }).toList();
+
+      break;
+  }
+
+  if (search.isNotEmpty) {
+    filtered = filtered.where((task) {
+      return task.title
+              .toLowerCase()
+              .contains(search) ||
+          (task.description ?? '')
+              .toLowerCase()
+              .contains(search) ||
+          task.category
+              .toLowerCase()
+              .contains(search);
+    }).toList();
+  }
+
+  return _sortTasks(filtered);
+});
+
+============================================================
+FILE: lib\shared\repositories\finance_repository.dart
+============================================================
+
+import '../../core/database/app_database.dart';
+
+class FinanceRepository {
+  FinanceRepository(this._database);
+
+  final AppDatabase _database;
+
+  // ---------------- Accounts ----------------
+
+  Future<List<Account>> getAccounts() {
+    return _database.select(_database.accounts).get();
+  }
+
+  Future<void> insertAccount(
+    AccountsCompanion account,
+  ) async {
+    await _database.into(_database.accounts).insert(account);
+  }
+
+  Future<void> updateAccount(
+    Account account,
+  ) async {
+    await _database.update(_database.accounts).replace(account);
+  }
+
+  Future<void> deleteAccount(
+    String id,
+  ) async {
+    await (_database.delete(_database.accounts)
+          ..where((a) => a.id.equals(id)))
+        .go();
+  }
+
+  // ---------------- Transactions ----------------
+
+  Future<List<Transaction>> getTransactions() {
+    return _database.select(_database.transactions).get();
+  }
+
+  Future<void> insertTransaction(
+    TransactionsCompanion transaction,
+  ) async {
+    await _database.into(_database.transactions).insert(transaction);
+  }
+
+  Future<void> updateTransaction(
+    Transaction transaction,
+  ) async {
+    await _database
+        .update(_database.transactions)
+        .replace(transaction);
+  }
+
+  Future<void> deleteTransaction(
+    String id,
+  ) async {
+    await (_database.delete(_database.transactions)
+          ..where((t) => t.id.equals(id)))
+        .go();
+  }
+}
+
+============================================================
+FILE: lib\shared\repositories\task_repository.dart
+============================================================
+
+import 'package:drift/drift.dart';
+
+import '../../core/database/app_database.dart';
+
+class TaskRepository {
+  TaskRepository(this._database);
+
+  final AppDatabase _database;
+
+  Future<List<Task>> getAllTasks() {
+    return (_database.select(_database.tasks)
+          ..orderBy([
+            (t) => OrderingTerm.asc(t.createdAt),
+          ]))
+        .get();
+  }
+
+  Future<Task?> getTask(String id) {
+    return (_database.select(_database.tasks)
+          ..where((t) => t.id.equals(id)))
+        .getSingleOrNull();
+  }
+
+  Future<void> insertTask(TasksCompanion task) async {
+    await _database.into(_database.tasks).insert(task);
+  }
+
+  Future<void> updateTask(Task task) async {
+    await _database.update(_database.tasks).replace(task);
+  }
+
+  Future<void> deleteTask(String id) async {
+    await (_database.delete(_database.tasks)
+          ..where((t) => t.id.equals(id)))
+        .go();
+  }
+}
+
+============================================================
+FILE: lib\shared\widgets\statistic_card.dart
+============================================================
+
+import 'package:flutter/material.dart';
+
+class StatisticCard extends StatelessWidget {
+  const StatisticCard({
+    super.key,
+    required this.title,
+    required this.value,
+    required this.icon,
+    this.color,
+    this.subtitle,
+  });
+
+  final String title;
+  final String value;
+  final IconData icon;
+  final Color? color;
+  final String? subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+
+    final accent = color ?? scheme.primary;
+
+    return Card(
+      elevation: 0,
+      clipBehavior: Clip.antiAlias,
+      child: Container(
+        constraints: const BoxConstraints(
+          minWidth: 220,
+          minHeight: 120,
+        ),
+        padding: const EdgeInsets.all(20),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            CircleAvatar(
+              radius: 24,
+              backgroundColor: accent.withValues(alpha: 0.12),
+              child: Icon(
+                icon,
+                color: accent,
+                size: 24,
+              ),
+            ),
+
+            const SizedBox(width: 18),
+
+            Expanded(
+              child: Column(
+                crossAxisAlignment:
+                    CrossAxisAlignment.start,
+                mainAxisAlignment:
+                    MainAxisAlignment.center,
+                children: [
+                  Text(
+                    title,
+                    style: Theme.of(context)
+                        .textTheme
+                        .labelLarge,
+                  ),
+
+                  const SizedBox(height: 6),
+
+                  Text(
+                    value,
+                    style: Theme.of(context)
+                        .textTheme
+                        .headlineMedium
+                        ?.copyWith(
+                          fontWeight:
+                              FontWeight.bold,
+                        ),
+                  ),
+
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      subtitle!,
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodySmall
+                          ?.copyWith(
+                            color: scheme.outline,
+                          ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+============================================================
+FILE: pubspec.yaml
+============================================================
+
+name: aureus
+description: Aureus - A Local-First Life Operating System.
+publish_to: "none"
+
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.10.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  cupertino_icons: ^1.0.8
+
+  # Navigation
+  go_router: any
+
+  # State Management
+  flutter_riverpod: any
+  riverpod_annotation: any
+
+  # Database
+  drift: any
+  drift_flutter: any
+  sqlite3_flutter_libs: any
+
+  # Models & Serialization
+  freezed_annotation: any
+  json_annotation: any
+
+  # Utilities
+  uuid: any
+  intl: any
+  collection: any
+  path: any
+
+  # Local Storage
+  path_provider: any
+  shared_preferences: any
+  flutter_secure_storage: any
+
+  # Logging
+  logging: any
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  flutter_lints: ^6.0.0
+
+  # Code Generation
+  build_runner: any
+  freezed: any
+  json_serializable: any
+  riverpod_generator: any
+  drift_dev: any
+
+  # Developer Tooling
+  custom_lint: any
+  riverpod_lint: any
+  very_good_analysis: any
+
+flutter:
+  uses-material-design: true
+
+============================================================
+FILE: test\widget_test.dart
+============================================================
+
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  test('Aureus placeholder test', () {
+    expect(true, isTrue);
+  });
+}
+

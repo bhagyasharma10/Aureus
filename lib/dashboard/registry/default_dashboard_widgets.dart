@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../features/finance/widgets/finance_dashboard_widget.dart';
 import '../models/dashboard_widget.dart';
 import 'widget_registry.dart';
 
@@ -29,10 +30,23 @@ class DefaultDashboardWidgets {
 
     WidgetRegistry.register(
       DashboardWidgetModel(
+        id: 'finance',
+        title: 'Finance',
+        size: DashboardWidgetSize.medium,
+        order: 2,
+        builder: (_) => const Padding(
+          padding: EdgeInsets.all(4),
+          child: FinanceDashboardWidget(),
+        ),
+      ),
+    );
+
+    WidgetRegistry.register(
+      DashboardWidgetModel(
         id: 'status',
         title: 'System Status',
         size: DashboardWidgetSize.medium,
-        order: 2,
+        order: 3,
         builder: (_) => const Card(
           child: Center(
             child: Text('System Ready'),
