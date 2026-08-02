@@ -12,89 +12,96 @@ import '../../../shared/widgets/statistic_card.dart';
 /// cards, but Budgets/Savings Goals are not implemented yet (a later
 /// chat). Until then this shows the figures that already exist:
 /// current balance, this month's income/spending, and account count.
+///
+/// Each card is wrapped in a [SizedBox] with an explicit width before
+/// being placed in the [Wrap]. `StatisticCard` contains an `Expanded`
+/// internally, and a `Wrap` gives its children the *entire available
+/// width* to measure against - so without a bounding SizedBox, every
+/// card would claim the full row width and they'd stack one-per-line
+/// instead of flowing side by side.
 class FinanceSummaryCards extends ConsumerWidget {
   const FinanceSummaryCards({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final accountsAsync = ref.watch(accountsProvider);
     final totalBalance = ref.watch(totalBalanceProvider);
     final monthlySummary = ref.watch(monthlySummaryProvider);
-    final accounts = ref.watch(accountsProvider);
 
-    return Wrap(
-      spacing: AppSpacing.lg,
-      runSpacing: AppSpacing.lg,
-      children: [
-        totalBalance.when(
-          data: (value) => StatisticCard(
-            title: 'Current Balance',
-            value: value.toStringAsFixed(2),
-            icon: Icons.account_balance_wallet_outlined,
-          ),
-          loading: () => const _LoadingCard(title: 'Current Balance'),
-          error: (_, _) => const _ErrorCard(title: 'Current Balance'),
-        ),
-        monthlySummary.when(
-          data: (value) => StatisticCard(
-            title: 'This Month Income',
-            value: value.income.toStringAsFixed(2),
-            icon: Icons.trending_up,
-            color: AppColors.success,
-          ),
-          loading: () => const _LoadingCard(title: 'This Month Income'),
-          error: (_, _) => const _ErrorCard(title: 'This Month Income'),
-        ),
-        monthlySummary.when(
-          data: (value) => StatisticCard(
-            title: 'This Month Spending',
-            value: value.expense.abs().toStringAsFixed(2),
-            icon: Icons.trending_down,
-            color: AppColors.error,
-          ),
-          loading: () => const _LoadingCard(title: 'This Month Spending'),
-          error: (_, _) => const _ErrorCard(title: 'This Month Spending'),
-        ),
-        accounts.when(
-          data: (value) => StatisticCard(
-            title: 'Accounts',
-            value: value.length.toString(),
-            icon: Icons.account_balance_outlined,
-          ),
-          loading: () => const _LoadingCard(title: 'Accounts'),
-          error: (_, _) => const _ErrorCard(title: 'Accounts'),
-        ),
-      ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cardWidth = _cardWidth(constraints.maxWidth);
+
+        return Wrap(
+          spacing: AppSpacing.lg,
+          runSpacing: AppSpacing.lg,
+          children: [
+            SizedBox(
+              width: cardWidth,
+              child: StatisticCard(
+                title: 'Current Balance',
+                value: totalBalance.toStringAsFixed(2),
+                icon: Icons.account_balance_wallet_outlined,
+              ),
+            ),
+            SizedBox(
+              width: cardWidth,
+              child: StatisticCard(
+                title: 'This Month Income',
+                value: monthlySummary.income.toStringAsFixed(2),
+                icon: Icons.trending_up,
+                color: AppColors.success,
+              ),
+            ),
+            SizedBox(
+              width: cardWidth,
+              child: StatisticCard(
+                title: 'This Month Spending',
+                value: monthlySummary.expense.abs().toStringAsFixed(2),
+                icon: Icons.trending_down,
+                color: AppColors.error,
+              ),
+            ),
+            SizedBox(
+              width: cardWidth,
+              child: accountsAsync.when(
+                data: (accounts) => StatisticCard(
+                  title: 'Accounts',
+                  value: accounts.length.toString(),
+                  icon: Icons.account_balance_outlined,
+                ),
+                loading: () => const StatisticCard(
+                  title: 'Accounts',
+                  value: '...',
+                  icon: Icons.hourglass_empty,
+                ),
+                error: (_, _) => const StatisticCard(
+                  title: 'Accounts',
+                  value: '--',
+                  icon: Icons.error_outline,
+                  color: AppColors.error,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
-}
 
-class _LoadingCard extends StatelessWidget {
-  const _LoadingCard({required this.title});
+  /// Fits as many cards per row as will comfortably fit (up to 4),
+  /// never going narrower than 220 logical pixels.
+  double _cardWidth(double maxWidth) {
+    const minCardWidth = 220.0;
+    const spacing = AppSpacing.lg;
 
-  final String title;
+    final perRow = ((maxWidth + spacing) / (minCardWidth + spacing))
+        .floor()
+        .clamp(1, 4);
 
-  @override
-  Widget build(BuildContext context) {
-    return StatisticCard(
-      title: title,
-      value: '...',
-      icon: Icons.hourglass_empty,
-    );
-  }
-}
+    final totalSpacing = spacing * (perRow - 1);
+    final width = (maxWidth - totalSpacing) / perRow;
 
-class _ErrorCard extends StatelessWidget {
-  const _ErrorCard({required this.title});
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    return StatisticCard(
-      title: title,
-      value: '--',
-      icon: Icons.error_outline,
-      color: AppColors.error,
-    );
+    return width < minCardWidth ? minCardWidth : width;
   }
 }

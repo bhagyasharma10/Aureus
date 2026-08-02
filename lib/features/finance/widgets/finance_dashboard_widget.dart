@@ -15,49 +15,44 @@ class FinanceDashboardWidget extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final accountsAsync = ref.watch(accountsProvider);
     final totalBalance = ref.watch(totalBalanceProvider);
     final monthlySummary = ref.watch(monthlySummaryProvider);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        totalBalance.when(
-          data: (value) => Text(
-            value.toStringAsFixed(2),
-            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-          ),
-          loading: () => const SizedBox(
-            height: 24,
-            width: 24,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-          error: (_, _) => const Text('--'),
-        ),
+        accountsAsync.isLoading
+            ? const SizedBox(
+                height: 24,
+                width: 24,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : Text(
+                totalBalance.toStringAsFixed(2),
+                style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+              ),
         const SizedBox(height: AppSpacing.xxs),
         const Text('Current Balance'),
         const SizedBox(height: AppSpacing.md),
-        monthlySummary.when(
-          data: (value) => Row(
-            children: [
-              const Icon(
-                Icons.trending_down,
-                size: 16,
-                color: AppColors.error,
+        Row(
+          children: [
+            const Icon(
+              Icons.trending_down,
+              size: 16,
+              color: AppColors.error,
+            ),
+            const SizedBox(width: 4),
+            Expanded(
+              child: Text(
+                'Spent ${monthlySummary.expense.abs().toStringAsFixed(2)} this month',
+                style: Theme.of(context).textTheme.bodySmall,
+                overflow: TextOverflow.ellipsis,
               ),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Text(
-                  'Spent ${value.expense.abs().toStringAsFixed(2)} this month',
-                  style: Theme.of(context).textTheme.bodySmall,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-          loading: () => const SizedBox.shrink(),
-          error: (_, _) => const SizedBox.shrink(),
+            ),
+          ],
         ),
         const Spacer(),
         Align(

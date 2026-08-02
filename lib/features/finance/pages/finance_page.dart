@@ -10,6 +10,7 @@ import '../components/finance_toolbar.dart';
 import '../components/transaction_list.dart';
 import '../controllers/finance_controller.dart';
 import '../widgets/account_form_dialog.dart';
+import '../widgets/category_manager_dialog.dart';
 import '../widgets/transaction_form_dialog.dart';
 
 class FinancePage extends ConsumerWidget {
@@ -99,13 +100,21 @@ class FinancePage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final accountsAsync = ref.watch(accountsProvider);
-    final transactionsAsync = ref.watch(filteredTransactionsProvider);
+    final transactions = ref.watch(filteredTransactionsProvider);
     final selectedAccountId = ref.watch(selectedAccountProvider);
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Finance'),
         actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: IconButton(
+              onPressed: () => CategoryManagerDialog.show(context),
+              icon: const Icon(Icons.sell_outlined),
+              tooltip: 'Manage Categories',
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: OutlinedButton.icon(
@@ -165,22 +174,15 @@ class FinancePage extends ConsumerWidget {
                             : match.first.name;
                       }
 
-                      return transactionsAsync.when(
-                        data: (transactions) => TransactionList(
-                          transactions: transactions,
-                          accountNameFor: nameFor,
-                          onEdit: (t) => TransactionFormDialog.show(
-                            context,
-                            transaction: t,
-                          ),
-                          onDelete: (t) =>
-                              _deleteTransaction(context, ref, t),
+                      return TransactionList(
+                        transactions: transactions,
+                        accountNameFor: nameFor,
+                        onEdit: (t) => TransactionFormDialog.show(
+                          context,
+                          transaction: t,
                         ),
-                        loading: () => const Center(
-                          child: CircularProgressIndicator(),
-                        ),
-                        error: (error, _) =>
-                            Center(child: Text(error.toString())),
+                        onDelete: (t) =>
+                            _deleteTransaction(context, ref, t),
                       );
                     },
                     loading: () => const Center(

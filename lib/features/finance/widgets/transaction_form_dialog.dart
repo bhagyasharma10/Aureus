@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../shared/providers/category_provider.dart';
 import '../../../shared/providers/finance_provider.dart';
 import '../controllers/finance_controller.dart';
+import 'category_manager_dialog.dart';
 
 enum _TxnDirection { income, expense }
 
@@ -32,10 +34,10 @@ class _TransactionFormDialogState
   final _formKey = GlobalKey<FormState>();
 
   late final TextEditingController _amountController;
-  late final TextEditingController _categoryController;
   late final TextEditingController _noteController;
 
   String? _accountId;
+  String? _category;
   DateTime _date = DateTime.now();
   _TxnDirection _direction = _TxnDirection.expense;
 
@@ -52,13 +54,11 @@ class _TransactionFormDialogState
     _amountController = TextEditingController(
       text: transaction != null ? transaction.amount.abs().toString() : '',
     );
-    _categoryController = TextEditingController(
-      text: transaction?.category ?? '',
-    );
     _noteController = TextEditingController(text: transaction?.note ?? '');
 
     if (transaction != null) {
       _accountId = transaction.accountId;
+      _category = transaction.category;
       _date = transaction.date;
       _direction = transaction.amount >= 0
           ? _TxnDirection.income
@@ -69,7 +69,6 @@ class _TransactionFormDialogState
   @override
   void dispose() {
     _amountController.dispose();
-    _categoryController.dispose();
     _noteController.dispose();
     super.dispose();
   }
@@ -87,12 +86,28 @@ class _TransactionFormDialogState
     setState(() => _date = selected);
   }
 
+  Future<void> _manageCategories() async {
+    await CategoryManagerDialog.show(context);
+    // The category list may have changed (including the currently
+    // selected one being deleted) - just make sure state still holds a
+    // valid-looking value; the dropdown build logic below tolerates a
+    // selection that's no longer in the master list too.
+    setState(() {});
+  }
+
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
 
     if (_accountId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Select an account')),
+      );
+      return;
+    }
+
+    if (_category == null || _category!.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Select a category')),
       );
       return;
     }
@@ -114,7 +129,7 @@ class _TransactionFormDialogState
         transaction: widget.transaction!,
         accountId: _accountId!,
         amount: signedAmount,
-        category: _categoryController.text,
+        category: _category!,
         note: note,
         date: _date,
       );
@@ -122,7 +137,7 @@ class _TransactionFormDialogState
       await controller.createTransaction(
         accountId: _accountId!,
         amount: signedAmount,
-        category: _categoryController.text,
+        category: _category!,
         note: note,
         date: _date,
       );
@@ -136,6 +151,18 @@ class _TransactionFormDialogState
   @override
   Widget build(BuildContext context) {
     final accountsAsync = ref.watch(accountsProvider);
+    final categories = ref.watch(categoriesProvider);
+
+    // Always include the currently-selected category as an option, even
+    // if it was deleted from the master list elsewhere (e.g. editing an
+    // older transaction, or the Manage Categories dialog was used while
+    // this dialog was open) - otherwise the dropdown would be given a
+    // value that isn't among its items and Flutter throws.
+    final availableCategories = <String>{
+      ...categories,
+      if (_category != null && _category!.trim().isNotEmpty) _category!,
+    }.toList()
+      ..sort();
 
     return AlertDialog(
       title: Text(_isEditing ? 'Edit Transaction' : 'Add Transaction'),
@@ -213,16 +240,54 @@ class _TransactionFormDialogState
                   error: (_, _) => const Text('Unable to load accounts.'),
                 ),
                 const SizedBox(height: 16),
-                TextFormField(
-                  controller: _categoryController,
-                  decoration: const InputDecoration(labelText: 'Category'),
-                  validator: (value) {
-                    if (value == null || value.trim().isEmpty) {
-                      return 'Enter a category';
-                    }
-                    return null;
-                  },
-                ),
+                if (availableCategories.isEmpty)
+                  const Text(
+                    'No categories yet - use the button below to add one.',
+                  )
+                else
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: _category,
+                          decoration: const InputDecoration(
+                            labelText: 'Category',
+                          ),
+                          items: availableCategories
+                              .map(
+                                (category) => DropdownMenuItem(
+                                  value: category,
+                                  child: Text(category),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (value) =>
+                              setState(() => _category = value),
+                          validator: (value) {
+                            if (value == null || value.trim().isEmpty) {
+                              return 'Select a category';
+                            }
+                            return null;
+                          },
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: _manageCategories,
+                        icon: const Icon(Icons.settings_outlined),
+                        tooltip: 'Manage categories',
+                      ),
+                    ],
+                  ),
+                if (availableCategories.isEmpty)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: _manageCategories,
+                      icon: const Icon(Icons.settings_outlined),
+                      label: const Text('Manage Categories'),
+                    ),
+                  ),
                 const SizedBox(height: 16),
                 TextFormField(
                   controller: _noteController,

@@ -85,10 +85,22 @@ final selectedAccountProvider =
 );
 
 /// Transactions filtered by account, type, and search query, newest first.
-
+///
+/// This is a plain synchronous [Provider] derived from
+/// `transactionsProvider`'s [AsyncValue] rather than a `FutureProvider`
+/// chained off `transactionsProvider.future`. Chaining two FutureProviders
+/// together is fragile: after an invalidate + refetch, the dependent
+/// FutureProvider does not always resolve on the same frame, which is
+/// what caused the Finance page to show stale totals right after
+/// creating/editing a record. A synchronous provider derived straight
+/// from the AsyncValue recomputes the instant the upstream data changes,
+/// with no intermediate Future to go stale.
 final filteredTransactionsProvider =
-    FutureProvider<List<Transaction>>((ref) async {
-  final all = await ref.watch(transactionsProvider.future);
+    Provider<List<Transaction>>((ref) {
+  final all = ref.watch(transactionsProvider).maybeWhen(
+        data: (value) => value,
+        orElse: () => const <Transaction>[],
+      );
 
   final search =
       ref.watch(transactionSearchProvider).trim().toLowerCase();
@@ -125,9 +137,15 @@ final filteredTransactionsProvider =
 });
 
 /// Sum of every account's current balance.
+///
+/// See the note on [filteredTransactionsProvider] above for why this is
+/// a plain synchronous [Provider] rather than a chained FutureProvider.
+final totalBalanceProvider = Provider<double>((ref) {
+  final accounts = ref.watch(accountsProvider).maybeWhen(
+        data: (value) => value,
+        orElse: () => const <Account>[],
+      );
 
-final totalBalanceProvider = FutureProvider<double>((ref) async {
-  final accounts = await ref.watch(accountsProvider.future);
   return accounts.fold<double>(0, (sum, a) => sum + a.balance);
 });
 
@@ -143,11 +161,16 @@ class MonthlySummary {
   final double expense;
 
   double get net => income + expense;
+
+  static const zero = MonthlySummary(income: 0, expense: 0);
 }
 
-final monthlySummaryProvider =
-    FutureProvider<MonthlySummary>((ref) async {
-  final transactions = await ref.watch(transactionsProvider.future);
+final monthlySummaryProvider = Provider<MonthlySummary>((ref) {
+  final transactions = ref.watch(transactionsProvider).maybeWhen(
+        data: (value) => value,
+        orElse: () => const <Transaction>[],
+      );
+
   final now = DateTime.now();
 
   final thisMonth = transactions.where((t) {
