@@ -68,18 +68,25 @@ FILE: lib\app\bootstrap.dart
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../dashboard/registry/default_dashboard_widgets.dart';
+import '../shared/providers/category_provider.dart';
 import 'app.dart';
 
-void bootstrap() {
+Future<void> bootstrap() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   DefaultDashboardWidgets.initialize();
 
+  final prefs = await SharedPreferences.getInstance();
+
   runApp(
-    const ProviderScope(
-      child: AureusApp(),
+    ProviderScope(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+      ],
+      child: const AureusApp(),
     ),
   );
 }
@@ -2690,6 +2697,7 @@ FILE: lib\dashboard\registry\default_dashboard_widgets.dart
 
 import 'package:flutter/material.dart';
 
+import '../../features/finance/widgets/finance_dashboard_widget.dart';
 import '../models/dashboard_widget.dart';
 import 'widget_registry.dart';
 
@@ -2719,10 +2727,23 @@ class DefaultDashboardWidgets {
 
     WidgetRegistry.register(
       DashboardWidgetModel(
+        id: 'finance',
+        title: 'Finance',
+        size: DashboardWidgetSize.medium,
+        order: 2,
+        builder: (_) => const Padding(
+          padding: EdgeInsets.all(4),
+          child: FinanceDashboardWidget(),
+        ),
+      ),
+    );
+
+    WidgetRegistry.register(
+      DashboardWidgetModel(
         id: 'status',
         title: 'System Status',
         size: DashboardWidgetSize.medium,
-        order: 2,
+        order: 3,
         builder: (_) => const Card(
           child: Center(
             child: Text('System Ready'),
@@ -2731,7 +2752,7 @@ class DefaultDashboardWidgets {
       ),
     );
   }
-}
+}  
 
 ============================================================
 FILE: lib\dashboard\registry\widget_registry.dart
@@ -3281,8 +3302,7 @@ class WidgetShell extends StatelessWidget {
                     style: theme.textTheme.titleLarge,
                   ),
                 ),
-                if (actions != null)
-                  ...actions!,
+                ...?actions,
               ],
             ),
 
@@ -3613,41 +3633,1682 @@ class _ComingSoon extends StatelessWidget {
 }
 
 ============================================================
-FILE: lib\features\finance\pages\finance_page.dart
+FILE: lib\features\finance\components\account_card.dart
 ============================================================
 
 import 'package:flutter/material.dart';
 
-class FinancePage extends StatelessWidget {
-  const FinancePage({super.key});
+import '../../../core/database/app_database.dart';
+import '../../../core/theme/design_tokens/app_colors.dart';
+import '../../../core/theme/design_tokens/app_radius.dart';
+import '../../../core/theme/design_tokens/app_spacing.dart';
+
+class AccountCard extends StatelessWidget {
+  const AccountCard({
+    super.key,
+    required this.account,
+    required this.selected,
+    required this.onTap,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final Account account;
+  final bool selected;
+  final VoidCallback onTap;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Finance')),
-      body: const _ComingSoon(
-        message: 'Finance is coming in Chat 2 of the roadmap.',
+    final theme = Theme.of(context);
+
+    return Card(
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: AppRadius.card,
+        side: BorderSide(
+          color: selected ? AppColors.primary : theme.dividerColor,
+          width: selected ? 1.5 : 1,
+        ),
+      ),
+      child: InkWell(
+        borderRadius: AppRadius.card,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: Row(
+            children: [
+              CircleAvatar(
+                backgroundColor:
+                    AppColors.primary.withValues(alpha: 0.12),
+                child: const Icon(
+                  Icons.account_balance_wallet_outlined,
+                  color: AppColors.primary,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      account.name,
+                      style: theme.textTheme.titleLarge,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: AppSpacing.xxs),
+                    Text(
+                      '${account.currency} ${account.balance.toStringAsFixed(2)}',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: account.balance < 0
+                            ? AppColors.error
+                            : theme.textTheme.bodyMedium?.color,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              PopupMenuButton<String>(
+                onSelected: (value) {
+                  switch (value) {
+                    case 'edit':
+                      onEdit();
+                      break;
+                    case 'delete':
+                      onDelete();
+                      break;
+                  }
+                },
+                itemBuilder: (context) => const [
+                  PopupMenuItem(
+                    value: 'edit',
+                    child: Row(
+                      children: [
+                        Icon(Icons.edit_outlined),
+                        SizedBox(width: 12),
+                        Text('Edit'),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: Row(
+                      children: [
+                        Icon(Icons.delete_outline),
+                        SizedBox(width: 12),
+                        Text('Delete'),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
 }
 
-class _ComingSoon extends StatelessWidget {
-  const _ComingSoon({required this.message});
+============================================================
+FILE: lib\features\finance\components\account_list.dart
+============================================================
 
-  final String message;
+import 'package:flutter/material.dart';
+
+import '../../../core/database/app_database.dart';
+import '../../../core/theme/design_tokens/app_spacing.dart';
+import 'account_card.dart';
+
+class AccountList extends StatelessWidget {
+  const AccountList({
+    super.key,
+    required this.accounts,
+    required this.selectedAccountId,
+    required this.onSelect,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final List<Account> accounts;
+  final String? selectedAccountId;
+  final ValueChanged<String?> onSelect;
+  final ValueChanged<Account> onEdit;
+  final ValueChanged<Account> onDelete;
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Text(
-          message,
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.bodyLarge,
+    if (accounts.isEmpty) {
+      return const Card(
+        child: Padding(
+          padding: EdgeInsets.all(AppSpacing.xl),
+          child: Column(
+            children: [
+              Icon(Icons.account_balance_wallet_outlined, size: 48),
+              SizedBox(height: AppSpacing.sm),
+              Text(
+                'No accounts yet.',
+                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+              ),
+              SizedBox(height: AppSpacing.xxs),
+              Text('Create your first account to start tracking money.'),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _AllAccountsTile(
+          selected: selectedAccountId == null,
+          onTap: () => onSelect(null),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        ...accounts.map(
+          (account) => Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+            child: AccountCard(
+              account: account,
+              selected: selectedAccountId == account.id,
+              onTap: () => onSelect(account.id),
+              onEdit: () => onEdit(account),
+              onDelete: () => onDelete(account),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _AllAccountsTile extends StatelessWidget {
+  const _AllAccountsTile({required this.selected, required this.onTap});
+
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      elevation: 0,
+      child: ListTile(
+        selected: selected,
+        onTap: onTap,
+        leading: const Icon(Icons.dashboard_outlined),
+        title: const Text('All Accounts'),
+      ),
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\finance\components\finance_summary_cards.dart
+============================================================
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/theme/design_tokens/app_colors.dart';
+import '../../../core/theme/design_tokens/app_spacing.dart';
+import '../../../shared/providers/finance_provider.dart';
+import '../../../shared/widgets/statistic_card.dart';
+
+/// Version-1 summary row.
+///
+/// The frozen Finance spec calls for Budget Remaining and Savings Progress
+/// cards, but Budgets/Savings Goals are not implemented yet (a later
+/// chat). Until then this shows the figures that already exist:
+/// current balance, this month's income/spending, and account count.
+///
+/// Each card is wrapped in a [SizedBox] with an explicit width before
+/// being placed in the [Wrap]. `StatisticCard` contains an `Expanded`
+/// internally, and a `Wrap` gives its children the *entire available
+/// width* to measure against - so without a bounding SizedBox, every
+/// card would claim the full row width and they'd stack one-per-line
+/// instead of flowing side by side.
+class FinanceSummaryCards extends ConsumerWidget {
+  const FinanceSummaryCards({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final accountsAsync = ref.watch(accountsProvider);
+    final totalBalance = ref.watch(totalBalanceProvider);
+    final monthlySummary = ref.watch(monthlySummaryProvider);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cardWidth = _cardWidth(constraints.maxWidth);
+
+        return Wrap(
+          spacing: AppSpacing.lg,
+          runSpacing: AppSpacing.lg,
+          children: [
+            SizedBox(
+              width: cardWidth,
+              child: StatisticCard(
+                title: 'Current Balance',
+                value: totalBalance.toStringAsFixed(2),
+                icon: Icons.account_balance_wallet_outlined,
+              ),
+            ),
+            SizedBox(
+              width: cardWidth,
+              child: StatisticCard(
+                title: 'This Month Income',
+                value: monthlySummary.income.toStringAsFixed(2),
+                icon: Icons.trending_up,
+                color: AppColors.success,
+              ),
+            ),
+            SizedBox(
+              width: cardWidth,
+              child: StatisticCard(
+                title: 'This Month Spending',
+                value: monthlySummary.expense.abs().toStringAsFixed(2),
+                icon: Icons.trending_down,
+                color: AppColors.error,
+              ),
+            ),
+            SizedBox(
+              width: cardWidth,
+              child: accountsAsync.when(
+                data: (accounts) => StatisticCard(
+                  title: 'Accounts',
+                  value: accounts.length.toString(),
+                  icon: Icons.account_balance_outlined,
+                ),
+                loading: () => const StatisticCard(
+                  title: 'Accounts',
+                  value: '...',
+                  icon: Icons.hourglass_empty,
+                ),
+                error: (_, _) => const StatisticCard(
+                  title: 'Accounts',
+                  value: '--',
+                  icon: Icons.error_outline,
+                  color: AppColors.error,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  /// Fits as many cards per row as will comfortably fit (up to 4),
+  /// never going narrower than 220 logical pixels.
+  double _cardWidth(double maxWidth) {
+    const minCardWidth = 220.0;
+    const spacing = AppSpacing.lg;
+
+    final perRow = ((maxWidth + spacing) / (minCardWidth + spacing))
+        .floor()
+        .clamp(1, 4);
+
+    final totalSpacing = spacing * (perRow - 1);
+    final width = (maxWidth - totalSpacing) / perRow;
+
+    return width < minCardWidth ? minCardWidth : width;
+  }
+}
+
+============================================================
+FILE: lib\features\finance\components\finance_toolbar.dart
+============================================================
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../shared/providers/finance_provider.dart';
+
+class FinanceToolbar extends ConsumerStatefulWidget {
+  const FinanceToolbar({super.key});
+
+  @override
+  ConsumerState<FinanceToolbar> createState() => _FinanceToolbarState();
+}
+
+class _FinanceToolbarState extends ConsumerState<FinanceToolbar> {
+  late final TextEditingController _searchController;
+
+  @override
+  void initState() {
+    super.initState();
+    _searchController = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final typeFilter = ref.watch(transactionTypeFilterProvider);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 350,
+          child: TextField(
+            controller: _searchController,
+            onChanged: (value) {
+              ref.read(transactionSearchProvider.notifier).setQuery(value);
+              setState(() {});
+            },
+            decoration: InputDecoration(
+              hintText: 'Search transactions...',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: _searchController.text.isEmpty
+                  ? null
+                  : IconButton(
+                      icon: const Icon(Icons.clear),
+                      onPressed: () {
+                        _searchController.clear();
+                        ref
+                            .read(transactionSearchProvider.notifier)
+                            .clear();
+                        setState(() {});
+                      },
+                    ),
+              border: const OutlineInputBorder(),
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          children: TransactionTypeFilter.values.map((filter) {
+            return ChoiceChip(
+              label: Text(_label(filter)),
+              selected: typeFilter == filter,
+              onSelected: (_) => ref
+                  .read(transactionTypeFilterProvider.notifier)
+                  .setFilter(filter),
+            );
+          }).toList(),
+        ),
+      ],
+    );
+  }
+
+  String _label(TransactionTypeFilter filter) {
+    switch (filter) {
+      case TransactionTypeFilter.all:
+        return 'All';
+      case TransactionTypeFilter.income:
+        return 'Income';
+      case TransactionTypeFilter.expense:
+        return 'Expense';
+    }
+  }
+}
+
+============================================================
+FILE: lib\features\finance\components\transaction_card.dart
+============================================================
+
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+import '../../../core/database/app_database.dart';
+import '../../../core/theme/design_tokens/app_colors.dart';
+
+class TransactionCard extends StatelessWidget {
+  const TransactionCard({
+    super.key,
+    required this.transaction,
+    required this.accountName,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final Transaction transaction;
+  final String accountName;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  bool get _isIncome => transaction.amount >= 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final amountColor = _isIncome ? AppColors.success : AppColors.error;
+    final formattedDate = DateFormat('d MMM yyyy').format(transaction.date);
+
+    return Card(
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      child: ListTile(
+        leading: CircleAvatar(
+          backgroundColor: amountColor.withValues(alpha: 0.12),
+          child: Icon(
+            _isIncome ? Icons.arrow_downward : Icons.arrow_upward,
+            color: amountColor,
+          ),
+        ),
+        title: Text(transaction.category),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('$accountName - $formattedDate'),
+            if (transaction.note != null &&
+                transaction.note!.trim().isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  transaction.note!,
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+          ],
+        ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '${_isIncome ? '+' : ''}${transaction.amount.toStringAsFixed(2)}',
+              style: theme.textTheme.titleMedium?.copyWith(
+                color: amountColor,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            PopupMenuButton<String>(
+              onSelected: (value) {
+                switch (value) {
+                  case 'edit':
+                    onEdit();
+                    break;
+                  case 'delete':
+                    onDelete();
+                    break;
+                }
+              },
+              itemBuilder: (context) => const [
+                PopupMenuItem(
+                  value: 'edit',
+                  child: Row(
+                    children: [
+                      Icon(Icons.edit_outlined),
+                      SizedBox(width: 12),
+                      Text('Edit'),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'delete',
+                  child: Row(
+                    children: [
+                      Icon(Icons.delete_outline),
+                      SizedBox(width: 12),
+                      Text('Delete'),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\finance\components\transaction_list.dart
+============================================================
+
+import 'package:flutter/material.dart';
+
+import '../../../core/database/app_database.dart';
+import 'transaction_card.dart';
+
+class TransactionList extends StatelessWidget {
+  const TransactionList({
+    super.key,
+    required this.transactions,
+    required this.accountNameFor,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final List<Transaction> transactions;
+  final String Function(String accountId) accountNameFor;
+  final ValueChanged<Transaction> onEdit;
+  final ValueChanged<Transaction> onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    if (transactions.isEmpty) {
+      return const Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.receipt_long_outlined, size: 72),
+            SizedBox(height: 16),
+            Text(
+              'No transactions found',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+            ),
+            SizedBox(height: 8),
+            Text('Add a transaction using the button above.'),
+          ],
+        ),
+      );
+    }
+
+    return ListView.builder(
+      itemCount: transactions.length,
+      itemBuilder: (context, index) {
+        final transaction = transactions[index];
+
+        return TransactionCard(
+          transaction: transaction,
+          accountName: accountNameFor(transaction.accountId),
+          onEdit: () => onEdit(transaction),
+          onDelete: () => onDelete(transaction),
+        );
+      },
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\finance\controllers\finance_controller.dart
+============================================================
+
+import 'package:drift/drift.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../../core/database/app_database.dart';
+import '../../../shared/providers/finance_provider.dart';
+import '../../../shared/repositories/finance_repository.dart';
+
+final financeControllerProvider = Provider<FinanceController>((ref) {
+  return FinanceController(ref);
+});
+
+/// Coordinates Finance repository writes.
+///
+/// The Account/Transaction schema keeps a running `balance` on Account
+/// itself rather than computing it on read, so every write here that
+/// touches a transaction amount must also apply the matching delta to
+/// the owning account. This class is the single place that does that,
+/// so no UI code ever needs to reason about balance math directly.
+class FinanceController {
+  FinanceController(this.ref);
+
+  final Ref ref;
+
+  final Uuid _uuid = const Uuid();
+
+  FinanceRepository get _repository =>
+      ref.read(financeRepositoryProvider);
+
+  // ---------------- Accounts ----------------
+
+  Future<void> createAccount({
+    required String name,
+    double openingBalance = 0,
+    String currency = 'INR',
+  }) async {
+    final companion = AccountsCompanion.insert(
+      id: _uuid.v4(),
+      name: name.trim(),
+      balance: Value(openingBalance),
+      currency: Value(currency),
+      createdAt: DateTime.now(),
+    );
+
+    await _repository.insertAccount(companion);
+
+    _refreshAll();
+  }
+
+  Future<void> updateAccount({
+    required Account account,
+    required String name,
+    required String currency,
+  }) async {
+    final updated = account.copyWith(
+      name: name.trim(),
+      currency: currency.trim(),
+    );
+
+    await _repository.updateAccount(updated);
+
+    _refreshAll();
+  }
+
+  Future<void> deleteAccount(String id) async {
+    await _repository.deleteAccount(id);
+
+    _refreshAll();
+  }
+
+  // ---------------- Transactions ----------------
+
+  /// Creates a transaction. [amount] should already carry the correct
+  /// sign (positive = income, negative = expense).
+  Future<void> createTransaction({
+    required String accountId,
+    required double amount,
+    required String category,
+    String? note,
+    required DateTime date,
+  }) async {
+    final companion = TransactionsCompanion.insert(
+      id: _uuid.v4(),
+      accountId: accountId,
+      amount: amount,
+      category: category.trim(),
+      note: Value(note),
+      date: date,
+    );
+
+    await _repository.insertTransaction(companion);
+
+    await _applyBalanceDelta(accountId: accountId, delta: amount);
+
+    _refreshAll();
+  }
+
+  /// Updates a transaction, correctly moving the balance effect off the
+  /// original account (if it changed) and onto the new one.
+  Future<void> updateTransaction({
+    required Transaction transaction,
+    required String accountId,
+    required double amount,
+    required String category,
+    String? note,
+    required DateTime date,
+  }) async {
+    // Revert the old transaction's effect on its original account.
+    await _applyBalanceDelta(
+      accountId: transaction.accountId,
+      delta: -transaction.amount,
+    );
+
+    final updated = transaction.copyWith(
+      accountId: accountId,
+      amount: amount,
+      category: category.trim(),
+      note: Value(note),
+      date: date,
+    );
+
+    await _repository.updateTransaction(updated);
+
+    // Apply the new transaction's effect on its (possibly new) account.
+    await _applyBalanceDelta(accountId: accountId, delta: amount);
+
+    _refreshAll();
+  }
+
+  Future<void> deleteTransaction(Transaction transaction) async {
+    await _repository.deleteTransaction(transaction.id);
+
+    await _applyBalanceDelta(
+      accountId: transaction.accountId,
+      delta: -transaction.amount,
+    );
+
+    _refreshAll();
+  }
+
+  Future<void> _applyBalanceDelta({
+    required String accountId,
+    required double delta,
+  }) async {
+    final account = await _repository.getAccount(accountId);
+
+    if (account == null) return;
+
+    final updated = account.copyWith(
+      balance: account.balance + delta,
+    );
+
+    await _repository.updateAccount(updated);
+  }
+
+  void _refreshAll() {
+    ref.invalidate(accountsProvider);
+    ref.invalidate(transactionsProvider);
+  }
+}
+
+============================================================
+FILE: lib\features\finance\pages\finance_page.dart
+============================================================
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/database/app_database.dart';
+import '../../../core/theme/design_tokens/app_spacing.dart';
+import '../../../shared/providers/finance_provider.dart';
+import '../components/account_list.dart';
+import '../components/finance_summary_cards.dart';
+import '../components/finance_toolbar.dart';
+import '../components/transaction_list.dart';
+import '../controllers/finance_controller.dart';
+import '../widgets/account_form_dialog.dart';
+import '../widgets/category_manager_dialog.dart';
+import '../widgets/transaction_form_dialog.dart';
+
+class FinancePage extends ConsumerWidget {
+  const FinancePage({super.key});
+
+  Future<void> _deleteAccount(
+    BuildContext context,
+    WidgetRef ref,
+    Account account,
+  ) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Delete Account'),
+          content: Text(
+            'Delete "${account.name}"?\n\n'
+            'Existing transactions on this account will remain but will '
+            'no longer be linked to a valid account.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Delete'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirm != true) return;
+
+    await ref.read(financeControllerProvider).deleteAccount(account.id);
+
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Account deleted')),
+      );
+    }
+  }
+
+  Future<void> _deleteTransaction(
+    BuildContext context,
+    WidgetRef ref,
+    Transaction transaction,
+  ) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Delete Transaction'),
+          content: Text(
+            'Delete this "${transaction.category}" transaction?\n\n'
+            'This action cannot be undone.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Delete'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirm != true) return;
+
+    await ref
+        .read(financeControllerProvider)
+        .deleteTransaction(transaction);
+
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Transaction deleted')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final accountsAsync = ref.watch(accountsProvider);
+    final transactions = ref.watch(filteredTransactionsProvider);
+    final selectedAccountId = ref.watch(selectedAccountProvider);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Finance'),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: IconButton(
+              onPressed: () => CategoryManagerDialog.show(context),
+              icon: const Icon(Icons.sell_outlined),
+              tooltip: 'Manage Categories',
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: OutlinedButton.icon(
+              onPressed: () => AccountFormDialog.show(context),
+              icon: const Icon(Icons.add),
+              label: const Text('Add Account'),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: FilledButton.icon(
+              onPressed: () => TransactionFormDialog.show(context),
+              icon: const Icon(Icons.add),
+              label: const Text('Add Transaction'),
+            ),
+          ),
+        ],
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isWide = constraints.maxWidth >= 900;
+
+            final accountsPanel = accountsAsync.when(
+              data: (accounts) => AccountList(
+                accounts: accounts,
+                selectedAccountId: selectedAccountId,
+                onSelect: (id) => ref
+                    .read(selectedAccountProvider.notifier)
+                    .select(id),
+                onEdit: (account) =>
+                    AccountFormDialog.show(context, account: account),
+                onDelete: (account) =>
+                    _deleteAccount(context, ref, account),
+              ),
+              loading: () =>
+                  const Center(child: CircularProgressIndicator()),
+              error: (error, _) => Center(child: Text(error.toString())),
+            );
+
+            final transactionsPanel = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const FinanceSummaryCards(),
+                const SizedBox(height: AppSpacing.lg),
+                const FinanceToolbar(),
+                const SizedBox(height: AppSpacing.md),
+                Expanded(
+                  child: accountsAsync.when(
+                    data: (accounts) {
+                      String nameFor(String id) {
+                        final match =
+                            accounts.where((a) => a.id == id).toList();
+                        return match.isEmpty
+                            ? 'Unknown Account'
+                            : match.first.name;
+                      }
+
+                      return TransactionList(
+                        transactions: transactions,
+                        accountNameFor: nameFor,
+                        onEdit: (t) => TransactionFormDialog.show(
+                          context,
+                          transaction: t,
+                        ),
+                        onDelete: (t) =>
+                            _deleteTransaction(context, ref, t),
+                      );
+                    },
+                    loading: () => const Center(
+                      child: CircularProgressIndicator(),
+                    ),
+                    error: (error, _) =>
+                        Center(child: Text(error.toString())),
+                  ),
+                ),
+              ],
+            );
+
+            if (!isWide) {
+              return SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    accountsPanel,
+                    const SizedBox(height: AppSpacing.lg),
+                    SizedBox(
+                      height: 600,
+                      child: transactionsPanel,
+                    ),
+                  ],
+                ),
+              );
+            }
+
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 320,
+                  child: SingleChildScrollView(child: accountsPanel),
+                ),
+                const SizedBox(width: AppSpacing.lg),
+                Expanded(child: transactionsPanel),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\finance\widgets\account_form_dialog.dart
+============================================================
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/database/app_database.dart';
+import '../controllers/finance_controller.dart';
+
+class AccountFormDialog extends ConsumerStatefulWidget {
+  const AccountFormDialog({super.key, this.account});
+
+  final Account? account;
+
+  static Future<void> show(BuildContext context, {Account? account}) {
+    return showDialog(
+      context: context,
+      builder: (_) => AccountFormDialog(account: account),
+    );
+  }
+
+  @override
+  ConsumerState<AccountFormDialog> createState() =>
+      _AccountFormDialogState();
+}
+
+class _AccountFormDialogState extends ConsumerState<AccountFormDialog> {
+  final _formKey = GlobalKey<FormState>();
+
+  late final TextEditingController _nameController;
+  late final TextEditingController _balanceController;
+  late final TextEditingController _currencyController;
+
+  bool _saving = false;
+
+  bool get _isEditing => widget.account != null;
+
+  @override
+  void initState() {
+    super.initState();
+
+    final account = widget.account;
+
+    _nameController = TextEditingController(text: account?.name ?? '');
+    _balanceController = TextEditingController(
+      text: account != null ? account.balance.toString() : '0',
+    );
+    _currencyController = TextEditingController(
+      text: account?.currency ?? 'INR',
+    );
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _balanceController.dispose();
+    _currencyController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+
+    setState(() => _saving = true);
+
+    final controller = ref.read(financeControllerProvider);
+
+    final currency = _currencyController.text.trim().isEmpty
+        ? 'INR'
+        : _currencyController.text.trim();
+
+    if (_isEditing) {
+      await controller.updateAccount(
+        account: widget.account!,
+        name: _nameController.text,
+        currency: currency,
+      );
+    } else {
+      await controller.createAccount(
+        name: _nameController.text,
+        openingBalance:
+            double.tryParse(_balanceController.text.trim()) ?? 0,
+        currency: currency,
+      );
+    }
+
+    if (!mounted) return;
+
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(_isEditing ? 'Edit Account' : 'Add Account'),
+      content: SizedBox(
+        width: 420,
+        child: Form(
+          key: _formKey,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  controller: _nameController,
+                  decoration:
+                      const InputDecoration(labelText: 'Account Name'),
+                  validator: (value) {
+                    if (value == null || value.trim().isEmpty) {
+                      return 'Enter an account name';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 16),
+                if (!_isEditing) ...[
+                  TextFormField(
+                    controller: _balanceController,
+                    decoration: const InputDecoration(
+                      labelText: 'Opening Balance',
+                    ),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
+                TextFormField(
+                  controller: _currencyController,
+                  decoration: const InputDecoration(labelText: 'Currency'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _saving ? null : _save,
+          child: Text(_isEditing ? 'Update' : 'Create'),
+        ),
+      ],
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\finance\widgets\category_manager_dialog.dart
+============================================================
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/theme/design_tokens/app_spacing.dart';
+import '../../../shared/providers/category_provider.dart';
+
+class CategoryManagerDialog extends ConsumerStatefulWidget {
+  const CategoryManagerDialog({super.key});
+
+  static Future<void> show(BuildContext context) {
+    return showDialog(
+      context: context,
+      builder: (_) => const CategoryManagerDialog(),
+    );
+  }
+
+  @override
+  ConsumerState<CategoryManagerDialog> createState() =>
+      _CategoryManagerDialogState();
+}
+
+class _CategoryManagerDialogState
+    extends ConsumerState<CategoryManagerDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _add() async {
+    final name = _controller.text.trim();
+    if (name.isEmpty) return;
+
+    await ref.read(categoriesProvider.notifier).addCategory(name);
+    _controller.clear();
+  }
+
+  Future<void> _remove(String name) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Delete Category'),
+          content: Text(
+            'Delete "$name"?\n\n'
+            'Transactions that already use this category keep it as a '
+            'label - only future selection is affected.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Delete'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirm != true) return;
+
+    await ref.read(categoriesProvider.notifier).removeCategory(name);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final categories = ref.watch(categoriesProvider);
+
+    return AlertDialog(
+      title: const Text('Manage Categories'),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _controller,
+                    decoration: const InputDecoration(
+                      labelText: 'New category',
+                    ),
+                    onSubmitted: (_) => _add(),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                IconButton(
+                  onPressed: _add,
+                  icon: const Icon(Icons.add_circle_outline),
+                  tooltip: 'Add category',
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.md),
+            if (categories.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
+                child: Text('No categories yet.'),
+              )
+            else
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 300),
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: categories.length,
+                  itemBuilder: (context, index) {
+                    final category = categories[index];
+
+                    return ListTile(
+                      dense: true,
+                      title: Text(category),
+                      trailing: IconButton(
+                        icon: const Icon(Icons.delete_outline),
+                        tooltip: 'Delete category',
+                        onPressed: () => _remove(category),
+                      ),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Close'),
+        ),
+      ],
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\finance\widgets\finance_dashboard_widget.dart
+============================================================
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../core/theme/design_tokens/app_colors.dart';
+import '../../../core/theme/design_tokens/app_spacing.dart';
+import '../../../shared/providers/finance_provider.dart';
+
+/// Dashboard OS never owns Finance data (One Source of Truth) - this
+/// widget only reads the same providers the Finance page uses and
+/// renders a summary. It is registered with the Dashboard widget
+/// registry rather than hardcoded into the Dashboard layout.
+class FinanceDashboardWidget extends ConsumerWidget {
+  const FinanceDashboardWidget({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final accountsAsync = ref.watch(accountsProvider);
+    final totalBalance = ref.watch(totalBalanceProvider);
+    final monthlySummary = ref.watch(monthlySummaryProvider);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        accountsAsync.isLoading
+            ? const SizedBox(
+                height: 24,
+                width: 24,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : Text(
+                totalBalance.toStringAsFixed(2),
+                style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+              ),
+        const SizedBox(height: AppSpacing.xxs),
+        const Text('Current Balance'),
+        const SizedBox(height: AppSpacing.md),
+        Row(
+          children: [
+            const Icon(
+              Icons.trending_down,
+              size: 16,
+              color: AppColors.error,
+            ),
+            const SizedBox(width: 4),
+            Expanded(
+              child: Text(
+                'Spent ${monthlySummary.expense.abs().toStringAsFixed(2)} this month',
+                style: Theme.of(context).textTheme.bodySmall,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+        const Spacer(),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            onPressed: () => context.go('/finance'),
+            child: const Text('Open Finance'),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\finance\widgets\transaction_form_dialog.dart
+============================================================
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/database/app_database.dart';
+import '../../../shared/providers/category_provider.dart';
+import '../../../shared/providers/finance_provider.dart';
+import '../controllers/finance_controller.dart';
+import 'category_manager_dialog.dart';
+
+enum _TxnDirection { income, expense }
+
+class TransactionFormDialog extends ConsumerStatefulWidget {
+  const TransactionFormDialog({super.key, this.transaction});
+
+  final Transaction? transaction;
+
+  static Future<void> show(
+    BuildContext context, {
+    Transaction? transaction,
+  }) {
+    return showDialog(
+      context: context,
+      builder: (_) => TransactionFormDialog(transaction: transaction),
+    );
+  }
+
+  @override
+  ConsumerState<TransactionFormDialog> createState() =>
+      _TransactionFormDialogState();
+}
+
+class _TransactionFormDialogState
+    extends ConsumerState<TransactionFormDialog> {
+  final _formKey = GlobalKey<FormState>();
+
+  late final TextEditingController _amountController;
+  late final TextEditingController _noteController;
+
+  String? _accountId;
+  String? _category;
+  DateTime _date = DateTime.now();
+  _TxnDirection _direction = _TxnDirection.expense;
+
+  bool _saving = false;
+
+  bool get _isEditing => widget.transaction != null;
+
+  @override
+  void initState() {
+    super.initState();
+
+    final transaction = widget.transaction;
+
+    _amountController = TextEditingController(
+      text: transaction != null ? transaction.amount.abs().toString() : '',
+    );
+    _noteController = TextEditingController(text: transaction?.note ?? '');
+
+    if (transaction != null) {
+      _accountId = transaction.accountId;
+      _category = transaction.category;
+      _date = transaction.date;
+      _direction = transaction.amount >= 0
+          ? _TxnDirection.income
+          : _TxnDirection.expense;
+    }
+  }
+
+  @override
+  void dispose() {
+    _amountController.dispose();
+    _noteController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDate() async {
+    final selected = await showDatePicker(
+      context: context,
+      initialDate: _date,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
+    );
+
+    if (selected == null) return;
+
+    setState(() => _date = selected);
+  }
+
+  Future<void> _manageCategories() async {
+    await CategoryManagerDialog.show(context);
+    // The category list may have changed (including the currently
+    // selected one being deleted) - just make sure state still holds a
+    // valid-looking value; the dropdown build logic below tolerates a
+    // selection that's no longer in the master list too.
+    setState(() {});
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+
+    if (_accountId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Select an account')),
+      );
+      return;
+    }
+
+    if (_category == null || _category!.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Select a category')),
+      );
+      return;
+    }
+
+    setState(() => _saving = true);
+
+    final rawAmount = double.tryParse(_amountController.text.trim()) ?? 0;
+    final signedAmount = _direction == _TxnDirection.expense
+        ? -rawAmount.abs()
+        : rawAmount.abs();
+
+    final controller = ref.read(financeControllerProvider);
+    final note = _noteController.text.trim().isEmpty
+        ? null
+        : _noteController.text.trim();
+
+    if (_isEditing) {
+      await controller.updateTransaction(
+        transaction: widget.transaction!,
+        accountId: _accountId!,
+        amount: signedAmount,
+        category: _category!,
+        note: note,
+        date: _date,
+      );
+    } else {
+      await controller.createTransaction(
+        accountId: _accountId!,
+        amount: signedAmount,
+        category: _category!,
+        note: note,
+        date: _date,
+      );
+    }
+
+    if (!mounted) return;
+
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final accountsAsync = ref.watch(accountsProvider);
+    final categories = ref.watch(categoriesProvider);
+
+    // Always include the currently-selected category as an option, even
+    // if it was deleted from the master list elsewhere (e.g. editing an
+    // older transaction, or the Manage Categories dialog was used while
+    // this dialog was open) - otherwise the dropdown would be given a
+    // value that isn't among its items and Flutter throws.
+    final availableCategories = <String>{
+      ...categories,
+      if (_category != null && _category!.trim().isNotEmpty) _category!,
+    }.toList()
+      ..sort();
+
+    return AlertDialog(
+      title: Text(_isEditing ? 'Edit Transaction' : 'Add Transaction'),
+      content: SizedBox(
+        width: 450,
+        child: Form(
+          key: _formKey,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SegmentedButton<_TxnDirection>(
+                  segments: const [
+                    ButtonSegment(
+                      value: _TxnDirection.expense,
+                      label: Text('Expense'),
+                      icon: Icon(Icons.arrow_upward),
+                    ),
+                    ButtonSegment(
+                      value: _TxnDirection.income,
+                      label: Text('Income'),
+                      icon: Icon(Icons.arrow_downward),
+                    ),
+                  ],
+                  selected: {_direction},
+                  onSelectionChanged: (selection) {
+                    setState(() => _direction = selection.first);
+                  },
+                ),
+                const SizedBox(height: 16),
+                TextFormField(
+                  controller: _amountController,
+                  decoration: const InputDecoration(labelText: 'Amount'),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  validator: (value) {
+                    final parsed = double.tryParse((value ?? '').trim());
+                    if (parsed == null || parsed <= 0) {
+                      return 'Enter a valid amount';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 16),
+                accountsAsync.when(
+                  data: (accounts) {
+                    if (accounts.isEmpty) {
+                      return const Text(
+                        'Create an account first before adding transactions.',
+                      );
+                    }
+
+                    _accountId ??= accounts.first.id;
+
+                    return DropdownButtonFormField<String>(
+                      initialValue: _accountId,
+                      decoration:
+                          const InputDecoration(labelText: 'Account'),
+                      items: accounts
+                          .map(
+                            (account) => DropdownMenuItem(
+                              value: account.id,
+                              child: Text(account.name),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) =>
+                          setState(() => _accountId = value),
+                    );
+                  },
+                  loading: () =>
+                      const LinearProgressIndicator(minHeight: 2),
+                  error: (_, _) => const Text('Unable to load accounts.'),
+                ),
+                const SizedBox(height: 16),
+                if (availableCategories.isEmpty)
+                  const Text(
+                    'No categories yet - use the button below to add one.',
+                  )
+                else
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: _category,
+                          decoration: const InputDecoration(
+                            labelText: 'Category',
+                          ),
+                          items: availableCategories
+                              .map(
+                                (category) => DropdownMenuItem(
+                                  value: category,
+                                  child: Text(category),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (value) =>
+                              setState(() => _category = value),
+                          validator: (value) {
+                            if (value == null || value.trim().isEmpty) {
+                              return 'Select a category';
+                            }
+                            return null;
+                          },
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: _manageCategories,
+                        icon: const Icon(Icons.settings_outlined),
+                        tooltip: 'Manage categories',
+                      ),
+                    ],
+                  ),
+                if (availableCategories.isEmpty)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: _manageCategories,
+                      icon: const Icon(Icons.settings_outlined),
+                      label: const Text('Manage Categories'),
+                    ),
+                  ),
+                const SizedBox(height: 16),
+                TextFormField(
+                  controller: _noteController,
+                  decoration: const InputDecoration(labelText: 'Note'),
+                  maxLines: 2,
+                ),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: _saving ? null : _pickDate,
+                  icon: const Icon(Icons.calendar_today),
+                  label: Text('${_date.day}/${_date.month}/${_date.year}'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _saving ? null : _save,
+          child: Text(_isEditing ? 'Update' : 'Create'),
+        ),
+      ],
     );
   }
 }
@@ -4463,8 +6124,8 @@ FILE: lib\main.dart
 
 import 'app/bootstrap.dart';
 
-void main() {
-  bootstrap();
+void main() async {
+  await bootstrap();
 }
 
 ============================================================
@@ -4630,6 +6291,55 @@ class AureusTextField extends StatelessWidget {
 }
 
 ============================================================
+FILE: lib\shared\providers\category_provider.dart
+============================================================
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../repositories/category_repository.dart';
+
+/// The initialized [SharedPreferences] instance.
+///
+/// [SharedPreferences.getInstance] is async, so this must be resolved
+/// once in `bootstrap()` and injected via `ProviderScope(overrides: ...)`
+/// before `runApp`. The default implementation here throws loudly if
+/// something tries to read it before that override is in place, rather
+/// than silently returning fake/empty prefs.
+final sharedPreferencesProvider = Provider<SharedPreferences>((ref) {
+  throw UnimplementedError(
+    'sharedPreferencesProvider must be overridden before use - see '
+    'bootstrap() where SharedPreferences.getInstance() is awaited.',
+  );
+});
+
+final categoryRepositoryProvider = Provider<CategoryRepository>((ref) {
+  return CategoryRepository(ref.watch(sharedPreferencesProvider));
+});
+
+class CategoriesNotifier extends Notifier<List<String>> {
+  @override
+  List<String> build() {
+    return ref.watch(categoryRepositoryProvider).getCategories();
+  }
+
+  Future<void> addCategory(String name) async {
+    await ref.read(categoryRepositoryProvider).addCategory(name);
+    state = ref.read(categoryRepositoryProvider).getCategories();
+  }
+
+  Future<void> removeCategory(String name) async {
+    await ref.read(categoryRepositoryProvider).removeCategory(name);
+    state = ref.read(categoryRepositoryProvider).getCategories();
+  }
+}
+
+final categoriesProvider =
+    NotifierProvider<CategoriesNotifier, List<String>>(
+  CategoriesNotifier.new,
+);
+
+============================================================
 FILE: lib\shared\providers\finance_provider.dart
 ============================================================
 
@@ -4639,12 +6349,16 @@ import '../../core/database/app_database.dart';
 import '../../core/database/database_provider.dart';
 import '../repositories/finance_repository.dart';
 
+/// Repository
+
 final financeRepositoryProvider =
     Provider<FinanceRepository>((ref) {
   return FinanceRepository(
     ref.watch(databaseProvider),
   );
 });
+
+/// Raw data
 
 final accountsProvider =
     FutureProvider<List<Account>>((ref) async {
@@ -4658,6 +6372,168 @@ final transactionsProvider =
   return ref
       .watch(financeRepositoryProvider)
       .getTransactions();
+});
+
+/// Transaction type filter
+
+enum TransactionTypeFilter { all, income, expense }
+
+class TransactionTypeFilterNotifier
+    extends Notifier<TransactionTypeFilter> {
+  @override
+  TransactionTypeFilter build() => TransactionTypeFilter.all;
+
+  void setFilter(TransactionTypeFilter filter) {
+    state = filter;
+  }
+}
+
+final transactionTypeFilterProvider = NotifierProvider<
+    TransactionTypeFilterNotifier, TransactionTypeFilter>(
+  TransactionTypeFilterNotifier.new,
+);
+
+/// Transaction search query
+
+class TransactionSearchNotifier extends Notifier<String> {
+  @override
+  String build() => '';
+
+  void setQuery(String value) {
+    state = value;
+  }
+
+  void clear() {
+    state = '';
+  }
+}
+
+final transactionSearchProvider =
+    NotifierProvider<TransactionSearchNotifier, String>(
+  TransactionSearchNotifier.new,
+);
+
+/// Selected account (null = all accounts)
+
+class SelectedAccountNotifier extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void select(String? accountId) {
+    state = accountId;
+  }
+}
+
+final selectedAccountProvider =
+    NotifierProvider<SelectedAccountNotifier, String?>(
+  SelectedAccountNotifier.new,
+);
+
+/// Transactions filtered by account, type, and search query, newest first.
+///
+/// This is a plain synchronous [Provider] derived from
+/// `transactionsProvider`'s [AsyncValue] rather than a `FutureProvider`
+/// chained off `transactionsProvider.future`. Chaining two FutureProviders
+/// together is fragile: after an invalidate + refetch, the dependent
+/// FutureProvider does not always resolve on the same frame, which is
+/// what caused the Finance page to show stale totals right after
+/// creating/editing a record. A synchronous provider derived straight
+/// from the AsyncValue recomputes the instant the upstream data changes,
+/// with no intermediate Future to go stale.
+final filteredTransactionsProvider =
+    Provider<List<Transaction>>((ref) {
+  final all = ref.watch(transactionsProvider).maybeWhen(
+        data: (value) => value,
+        orElse: () => const <Transaction>[],
+      );
+
+  final search =
+      ref.watch(transactionSearchProvider).trim().toLowerCase();
+  final typeFilter = ref.watch(transactionTypeFilterProvider);
+  final accountId = ref.watch(selectedAccountProvider);
+
+  var filtered = [...all];
+
+  if (accountId != null) {
+    filtered = filtered.where((t) => t.accountId == accountId).toList();
+  }
+
+  switch (typeFilter) {
+    case TransactionTypeFilter.income:
+      filtered = filtered.where((t) => t.amount >= 0).toList();
+      break;
+    case TransactionTypeFilter.expense:
+      filtered = filtered.where((t) => t.amount < 0).toList();
+      break;
+    case TransactionTypeFilter.all:
+      break;
+  }
+
+  if (search.isNotEmpty) {
+    filtered = filtered.where((t) {
+      return t.category.toLowerCase().contains(search) ||
+          (t.note ?? '').toLowerCase().contains(search);
+    }).toList();
+  }
+
+  filtered.sort((a, b) => b.date.compareTo(a.date));
+
+  return filtered;
+});
+
+/// Sum of every account's current balance.
+///
+/// See the note on [filteredTransactionsProvider] above for why this is
+/// a plain synchronous [Provider] rather than a chained FutureProvider.
+final totalBalanceProvider = Provider<double>((ref) {
+  final accounts = ref.watch(accountsProvider).maybeWhen(
+        data: (value) => value,
+        orElse: () => const <Account>[],
+      );
+
+  return accounts.fold<double>(0, (sum, a) => sum + a.balance);
+});
+
+/// Income / expense totals for the current calendar month.
+
+class MonthlySummary {
+  const MonthlySummary({required this.income, required this.expense});
+
+  /// Positive total of all income transactions this month.
+  final double income;
+
+  /// Negative total of all expense transactions this month (i.e. <= 0).
+  final double expense;
+
+  double get net => income + expense;
+
+  static const zero = MonthlySummary(income: 0, expense: 0);
+}
+
+final monthlySummaryProvider = Provider<MonthlySummary>((ref) {
+  final transactions = ref.watch(transactionsProvider).maybeWhen(
+        data: (value) => value,
+        orElse: () => const <Transaction>[],
+      );
+
+  final now = DateTime.now();
+
+  final thisMonth = transactions.where((t) {
+    return t.date.year == now.year && t.date.month == now.month;
+  });
+
+  var income = 0.0;
+  var expense = 0.0;
+
+  for (final t in thisMonth) {
+    if (t.amount >= 0) {
+      income += t.amount;
+    } else {
+      expense += t.amount;
+    }
+  }
+
+  return MonthlySummary(income: income, expense: expense);
 });
 
 ============================================================
@@ -4835,6 +6711,78 @@ final taskListProvider = FutureProvider<List<Task>>((ref) async {
 });
 
 ============================================================
+FILE: lib\shared\repositories\category_repository.dart
+============================================================
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Lightweight, schema-free category storage for Finance transactions.
+///
+/// This intentionally does NOT add a Drift table. The frozen Database
+/// Architecture spec (Chat 02) defines a shared `Category` entity, but
+/// wiring up a real table means a schema migration and regenerating
+/// `app_database.g.dart` via `build_runner` - out of scope for a code
+/// hand-off chat. SharedPreferences gets category management working
+/// today; migrating this list to the shared `Category` entity is exactly
+/// what the planned Shared Infrastructure chats (3-4) should do instead
+/// of inventing a second category mechanism.
+class CategoryRepository {
+  CategoryRepository(this._prefs);
+
+  final SharedPreferences _prefs;
+
+  static const _storageKey = 'finance_categories';
+
+  static const List<String> defaultCategories = [
+    'Food',
+    'Transport',
+    'Rent',
+    'Utilities',
+    'Shopping',
+    'Entertainment',
+    'Health',
+    'Salary',
+    'Other',
+  ];
+
+  /// Returns the user's categories, seeding the default set on first run.
+  List<String> getCategories() {
+    final stored = _prefs.getStringList(_storageKey);
+
+    if (stored == null || stored.isEmpty) {
+      // Fire-and-forget: the caller gets the defaults immediately either
+      // way, this just persists them for next launch.
+      _prefs.setStringList(_storageKey, defaultCategories).ignore();
+      return List.of(defaultCategories);
+    }
+
+    return List.of(stored);
+  }
+
+  Future<void> addCategory(String name) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return;
+
+    final current = getCategories();
+
+    final exists = current.any(
+      (c) => c.toLowerCase() == trimmed.toLowerCase(),
+    );
+
+    if (exists) return;
+
+    current.add(trimmed);
+    await _prefs.setStringList(_storageKey, current);
+  }
+
+  Future<void> removeCategory(String name) async {
+    final current = getCategories();
+    current.removeWhere((c) => c.toLowerCase() == name.toLowerCase());
+    await _prefs.setStringList(_storageKey, current);
+  }
+}
+
+============================================================
 FILE: lib\shared\repositories\finance_repository.dart
 ============================================================
 
@@ -4849,6 +6797,12 @@ class FinanceRepository {
 
   Future<List<Account>> getAccounts() {
     return _database.select(_database.accounts).get();
+  }
+
+  Future<Account?> getAccount(String id) {
+    return (_database.select(_database.accounts)
+          ..where((a) => a.id.equals(id)))
+        .getSingleOrNull();
   }
 
   Future<void> insertAccount(

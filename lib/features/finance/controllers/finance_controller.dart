@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../shared/constants/activity_constants.dart';
+import '../../../shared/providers/activity_provider.dart';
 import '../../../shared/providers/finance_provider.dart';
 import '../../../shared/repositories/finance_repository.dart';
 
@@ -17,6 +19,8 @@ final financeControllerProvider = Provider<FinanceController>((ref) {
 /// touches a transaction amount must also apply the matching delta to
 /// the owning account. This class is the single place that does that,
 /// so no UI code ever needs to reason about balance math directly.
+/// As of Chat 3, it's also the single place Finance writes to
+/// ActivityLog — same reasoning, one owner for one kind of side effect.
 class FinanceController {
   FinanceController(this.ref);
 
@@ -24,8 +28,7 @@ class FinanceController {
 
   final Uuid _uuid = const Uuid();
 
-  FinanceRepository get _repository =>
-      ref.read(financeRepositoryProvider);
+  FinanceRepository get _repository => ref.read(financeRepositoryProvider);
 
   // ---------------- Accounts ----------------
 
@@ -34,15 +37,26 @@ class FinanceController {
     double openingBalance = 0,
     String currency = 'INR',
   }) async {
+    final id = _uuid.v4();
+    final trimmedName = name.trim();
+
     final companion = AccountsCompanion.insert(
-      id: _uuid.v4(),
-      name: name.trim(),
+      id: id,
+      name: trimmedName,
       balance: Value(openingBalance),
       currency: Value(currency),
       createdAt: DateTime.now(),
     );
 
     await _repository.insertAccount(companion);
+
+    await logActivity(
+      ref,
+      entityType: EntityTypes.account,
+      entityId: id,
+      action: ActivityActions.accountCreated,
+      message: "Account '$trimmedName' created",
+    );
 
     _refreshAll();
   }
@@ -52,18 +66,38 @@ class FinanceController {
     required String name,
     required String currency,
   }) async {
+    final trimmedName = name.trim();
+
     final updated = account.copyWith(
-      name: name.trim(),
+      name: trimmedName,
       currency: currency.trim(),
     );
 
     await _repository.updateAccount(updated);
 
+    await logActivity(
+      ref,
+      entityType: EntityTypes.account,
+      entityId: account.id,
+      action: ActivityActions.accountUpdated,
+      message: "Account '$trimmedName' updated",
+    );
+
     _refreshAll();
   }
 
   Future<void> deleteAccount(String id) async {
+    final account = await _repository.getAccount(id);
+
     await _repository.deleteAccount(id);
+
+    await logActivity(
+      ref,
+      entityType: EntityTypes.account,
+      entityId: id,
+      action: ActivityActions.accountDeleted,
+      message: "Account '${account?.name ?? 'Unknown'}' deleted",
+    );
 
     _refreshAll();
   }
@@ -79,11 +113,14 @@ class FinanceController {
     String? note,
     required DateTime date,
   }) async {
+    final id = _uuid.v4();
+    final trimmedCategory = category.trim();
+
     final companion = TransactionsCompanion.insert(
-      id: _uuid.v4(),
+      id: id,
       accountId: accountId,
       amount: amount,
-      category: category.trim(),
+      category: trimmedCategory,
       note: Value(note),
       date: date,
     );
@@ -91,6 +128,17 @@ class FinanceController {
     await _repository.insertTransaction(companion);
 
     await _applyBalanceDelta(accountId: accountId, delta: amount);
+
+    final direction = amount >= 0 ? 'Income' : 'Expense';
+
+    await logActivity(
+      ref,
+      entityType: EntityTypes.transaction,
+      entityId: id,
+      action: ActivityActions.transactionAdded,
+      message:
+          "$direction '$trimmedCategory' recorded (${amount.abs().toStringAsFixed(2)})",
+    );
 
     _refreshAll();
   }
@@ -111,10 +159,12 @@ class FinanceController {
       delta: -transaction.amount,
     );
 
+    final trimmedCategory = category.trim();
+
     final updated = transaction.copyWith(
       accountId: accountId,
       amount: amount,
-      category: category.trim(),
+      category: trimmedCategory,
       note: Value(note),
       date: date,
     );
@@ -123,6 +173,14 @@ class FinanceController {
 
     // Apply the new transaction's effect on its (possibly new) account.
     await _applyBalanceDelta(accountId: accountId, delta: amount);
+
+    await logActivity(
+      ref,
+      entityType: EntityTypes.transaction,
+      entityId: transaction.id,
+      action: ActivityActions.transactionUpdated,
+      message: "Transaction '$trimmedCategory' updated",
+    );
 
     _refreshAll();
   }
@@ -133,6 +191,14 @@ class FinanceController {
     await _applyBalanceDelta(
       accountId: transaction.accountId,
       delta: -transaction.amount,
+    );
+
+    await logActivity(
+      ref,
+      entityType: EntityTypes.transaction,
+      entityId: transaction.id,
+      action: ActivityActions.transactionDeleted,
+      message: "Transaction '${transaction.category}' deleted",
     );
 
     _refreshAll();
@@ -156,5 +222,6 @@ class FinanceController {
   void _refreshAll() {
     ref.invalidate(accountsProvider);
     ref.invalidate(transactionsProvider);
+    ref.invalidate(recentActivityProvider);
   }
 }
