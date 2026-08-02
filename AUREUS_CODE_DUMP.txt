@@ -103,6 +103,8 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'tables/account_table.dart';
+import 'tables/activity_log_table.dart';
+import 'tables/reminder_table.dart';
 import 'tables/task_table.dart';
 import 'tables/transaction_table.dart';
 
@@ -113,13 +115,28 @@ part 'app_database.g.dart';
     Tasks,
     Accounts,
     Transactions,
+    Reminders,
+    ActivityLogs,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+        onCreate: (m) async {
+          await m.createAll();
+        },
+        onUpgrade: (m, from, to) async {
+          if (from < 2) {
+            await m.createTable(reminders);
+            await m.createTable(activityLogs);
+          }
+        },
+      );
 }
 
 LazyDatabase _openConnection() {
@@ -1370,12 +1387,1054 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
   }
 }
 
+class $RemindersTable extends Reminders
+    with TableInfo<$RemindersTable, Reminder> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $RemindersTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _entityTypeMeta = const VerificationMeta(
+    'entityType',
+  );
+  @override
+  late final GeneratedColumn<String> entityType = GeneratedColumn<String>(
+    'entity_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _entityIdMeta = const VerificationMeta(
+    'entityId',
+  );
+  @override
+  late final GeneratedColumn<String> entityId = GeneratedColumn<String>(
+    'entity_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _remindAtMeta = const VerificationMeta(
+    'remindAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> remindAt = GeneratedColumn<DateTime>(
+    'remind_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _repeatTypeMeta = const VerificationMeta(
+    'repeatType',
+  );
+  @override
+  late final GeneratedColumn<String> repeatType = GeneratedColumn<String>(
+    'repeat_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('NONE'),
+  );
+  static const VerificationMeta _completedMeta = const VerificationMeta(
+    'completed',
+  );
+  @override
+  late final GeneratedColumn<bool> completed = GeneratedColumn<bool>(
+    'completed',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("completed" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    title,
+    entityType,
+    entityId,
+    remindAt,
+    repeatType,
+    completed,
+    createdAt,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'reminders';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<Reminder> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_titleMeta);
+    }
+    if (data.containsKey('entity_type')) {
+      context.handle(
+        _entityTypeMeta,
+        entityType.isAcceptableOrUnknown(data['entity_type']!, _entityTypeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_entityTypeMeta);
+    }
+    if (data.containsKey('entity_id')) {
+      context.handle(
+        _entityIdMeta,
+        entityId.isAcceptableOrUnknown(data['entity_id']!, _entityIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_entityIdMeta);
+    }
+    if (data.containsKey('remind_at')) {
+      context.handle(
+        _remindAtMeta,
+        remindAt.isAcceptableOrUnknown(data['remind_at']!, _remindAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_remindAtMeta);
+    }
+    if (data.containsKey('repeat_type')) {
+      context.handle(
+        _repeatTypeMeta,
+        repeatType.isAcceptableOrUnknown(data['repeat_type']!, _repeatTypeMeta),
+      );
+    }
+    if (data.containsKey('completed')) {
+      context.handle(
+        _completedMeta,
+        completed.isAcceptableOrUnknown(data['completed']!, _completedMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  Reminder map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return Reminder(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      entityType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}entity_type'],
+      )!,
+      entityId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}entity_id'],
+      )!,
+      remindAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}remind_at'],
+      )!,
+      repeatType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}repeat_type'],
+      )!,
+      completed: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}completed'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $RemindersTable createAlias(String alias) {
+    return $RemindersTable(attachedDatabase, alias);
+  }
+}
+
+class Reminder extends DataClass implements Insertable<Reminder> {
+  final String id;
+  final String title;
+
+  /// The entity this reminder belongs to, e.g. 'TASK', 'TRANSACTION'.
+  final String entityType;
+  final String entityId;
+  final DateTime remindAt;
+
+  /// NONE, DAILY, WEEKLY, MONTHLY, YEARLY.
+  final String repeatType;
+  final bool completed;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  const Reminder({
+    required this.id,
+    required this.title,
+    required this.entityType,
+    required this.entityId,
+    required this.remindAt,
+    required this.repeatType,
+    required this.completed,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['title'] = Variable<String>(title);
+    map['entity_type'] = Variable<String>(entityType);
+    map['entity_id'] = Variable<String>(entityId);
+    map['remind_at'] = Variable<DateTime>(remindAt);
+    map['repeat_type'] = Variable<String>(repeatType);
+    map['completed'] = Variable<bool>(completed);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  RemindersCompanion toCompanion(bool nullToAbsent) {
+    return RemindersCompanion(
+      id: Value(id),
+      title: Value(title),
+      entityType: Value(entityType),
+      entityId: Value(entityId),
+      remindAt: Value(remindAt),
+      repeatType: Value(repeatType),
+      completed: Value(completed),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory Reminder.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return Reminder(
+      id: serializer.fromJson<String>(json['id']),
+      title: serializer.fromJson<String>(json['title']),
+      entityType: serializer.fromJson<String>(json['entityType']),
+      entityId: serializer.fromJson<String>(json['entityId']),
+      remindAt: serializer.fromJson<DateTime>(json['remindAt']),
+      repeatType: serializer.fromJson<String>(json['repeatType']),
+      completed: serializer.fromJson<bool>(json['completed']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'title': serializer.toJson<String>(title),
+      'entityType': serializer.toJson<String>(entityType),
+      'entityId': serializer.toJson<String>(entityId),
+      'remindAt': serializer.toJson<DateTime>(remindAt),
+      'repeatType': serializer.toJson<String>(repeatType),
+      'completed': serializer.toJson<bool>(completed),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  Reminder copyWith({
+    String? id,
+    String? title,
+    String? entityType,
+    String? entityId,
+    DateTime? remindAt,
+    String? repeatType,
+    bool? completed,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  }) => Reminder(
+    id: id ?? this.id,
+    title: title ?? this.title,
+    entityType: entityType ?? this.entityType,
+    entityId: entityId ?? this.entityId,
+    remindAt: remindAt ?? this.remindAt,
+    repeatType: repeatType ?? this.repeatType,
+    completed: completed ?? this.completed,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  Reminder copyWithCompanion(RemindersCompanion data) {
+    return Reminder(
+      id: data.id.present ? data.id.value : this.id,
+      title: data.title.present ? data.title.value : this.title,
+      entityType: data.entityType.present
+          ? data.entityType.value
+          : this.entityType,
+      entityId: data.entityId.present ? data.entityId.value : this.entityId,
+      remindAt: data.remindAt.present ? data.remindAt.value : this.remindAt,
+      repeatType: data.repeatType.present
+          ? data.repeatType.value
+          : this.repeatType,
+      completed: data.completed.present ? data.completed.value : this.completed,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('Reminder(')
+          ..write('id: $id, ')
+          ..write('title: $title, ')
+          ..write('entityType: $entityType, ')
+          ..write('entityId: $entityId, ')
+          ..write('remindAt: $remindAt, ')
+          ..write('repeatType: $repeatType, ')
+          ..write('completed: $completed, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    title,
+    entityType,
+    entityId,
+    remindAt,
+    repeatType,
+    completed,
+    createdAt,
+    updatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is Reminder &&
+          other.id == this.id &&
+          other.title == this.title &&
+          other.entityType == this.entityType &&
+          other.entityId == this.entityId &&
+          other.remindAt == this.remindAt &&
+          other.repeatType == this.repeatType &&
+          other.completed == this.completed &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt);
+}
+
+class RemindersCompanion extends UpdateCompanion<Reminder> {
+  final Value<String> id;
+  final Value<String> title;
+  final Value<String> entityType;
+  final Value<String> entityId;
+  final Value<DateTime> remindAt;
+  final Value<String> repeatType;
+  final Value<bool> completed;
+  final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  final Value<int> rowid;
+  const RemindersCompanion({
+    this.id = const Value.absent(),
+    this.title = const Value.absent(),
+    this.entityType = const Value.absent(),
+    this.entityId = const Value.absent(),
+    this.remindAt = const Value.absent(),
+    this.repeatType = const Value.absent(),
+    this.completed = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  RemindersCompanion.insert({
+    required String id,
+    required String title,
+    required String entityType,
+    required String entityId,
+    required DateTime remindAt,
+    this.repeatType = const Value.absent(),
+    this.completed = const Value.absent(),
+    required DateTime createdAt,
+    required DateTime updatedAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       title = Value(title),
+       entityType = Value(entityType),
+       entityId = Value(entityId),
+       remindAt = Value(remindAt),
+       createdAt = Value(createdAt),
+       updatedAt = Value(updatedAt);
+  static Insertable<Reminder> custom({
+    Expression<String>? id,
+    Expression<String>? title,
+    Expression<String>? entityType,
+    Expression<String>? entityId,
+    Expression<DateTime>? remindAt,
+    Expression<String>? repeatType,
+    Expression<bool>? completed,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (title != null) 'title': title,
+      if (entityType != null) 'entity_type': entityType,
+      if (entityId != null) 'entity_id': entityId,
+      if (remindAt != null) 'remind_at': remindAt,
+      if (repeatType != null) 'repeat_type': repeatType,
+      if (completed != null) 'completed': completed,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  RemindersCompanion copyWith({
+    Value<String>? id,
+    Value<String>? title,
+    Value<String>? entityType,
+    Value<String>? entityId,
+    Value<DateTime>? remindAt,
+    Value<String>? repeatType,
+    Value<bool>? completed,
+    Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return RemindersCompanion(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      entityType: entityType ?? this.entityType,
+      entityId: entityId ?? this.entityId,
+      remindAt: remindAt ?? this.remindAt,
+      repeatType: repeatType ?? this.repeatType,
+      completed: completed ?? this.completed,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (entityType.present) {
+      map['entity_type'] = Variable<String>(entityType.value);
+    }
+    if (entityId.present) {
+      map['entity_id'] = Variable<String>(entityId.value);
+    }
+    if (remindAt.present) {
+      map['remind_at'] = Variable<DateTime>(remindAt.value);
+    }
+    if (repeatType.present) {
+      map['repeat_type'] = Variable<String>(repeatType.value);
+    }
+    if (completed.present) {
+      map['completed'] = Variable<bool>(completed.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RemindersCompanion(')
+          ..write('id: $id, ')
+          ..write('title: $title, ')
+          ..write('entityType: $entityType, ')
+          ..write('entityId: $entityId, ')
+          ..write('remindAt: $remindAt, ')
+          ..write('repeatType: $repeatType, ')
+          ..write('completed: $completed, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $ActivityLogsTable extends ActivityLogs
+    with TableInfo<$ActivityLogsTable, ActivityLog> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ActivityLogsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _entityTypeMeta = const VerificationMeta(
+    'entityType',
+  );
+  @override
+  late final GeneratedColumn<String> entityType = GeneratedColumn<String>(
+    'entity_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _entityIdMeta = const VerificationMeta(
+    'entityId',
+  );
+  @override
+  late final GeneratedColumn<String> entityId = GeneratedColumn<String>(
+    'entity_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _actionMeta = const VerificationMeta('action');
+  @override
+  late final GeneratedColumn<String> action = GeneratedColumn<String>(
+    'action',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _messageMeta = const VerificationMeta(
+    'message',
+  );
+  @override
+  late final GeneratedColumn<String> message = GeneratedColumn<String>(
+    'message',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _metadataMeta = const VerificationMeta(
+    'metadata',
+  );
+  @override
+  late final GeneratedColumn<String> metadata = GeneratedColumn<String>(
+    'metadata',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    entityType,
+    entityId,
+    action,
+    message,
+    metadata,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'activity_logs';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ActivityLog> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('entity_type')) {
+      context.handle(
+        _entityTypeMeta,
+        entityType.isAcceptableOrUnknown(data['entity_type']!, _entityTypeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_entityTypeMeta);
+    }
+    if (data.containsKey('entity_id')) {
+      context.handle(
+        _entityIdMeta,
+        entityId.isAcceptableOrUnknown(data['entity_id']!, _entityIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_entityIdMeta);
+    }
+    if (data.containsKey('action')) {
+      context.handle(
+        _actionMeta,
+        action.isAcceptableOrUnknown(data['action']!, _actionMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_actionMeta);
+    }
+    if (data.containsKey('message')) {
+      context.handle(
+        _messageMeta,
+        message.isAcceptableOrUnknown(data['message']!, _messageMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_messageMeta);
+    }
+    if (data.containsKey('metadata')) {
+      context.handle(
+        _metadataMeta,
+        metadata.isAcceptableOrUnknown(data['metadata']!, _metadataMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  ActivityLog map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ActivityLog(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      entityType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}entity_type'],
+      )!,
+      entityId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}entity_id'],
+      )!,
+      action: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}action'],
+      )!,
+      message: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}message'],
+      )!,
+      metadata: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}metadata'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $ActivityLogsTable createAlias(String alias) {
+    return $ActivityLogsTable(attachedDatabase, alias);
+  }
+}
+
+class ActivityLog extends DataClass implements Insertable<ActivityLog> {
+  final String id;
+
+  /// e.g. 'TASK', 'ACCOUNT', 'TRANSACTION'.
+  final String entityType;
+  final String entityId;
+
+  /// e.g. 'TASK_CREATED', 'TRANSACTION_DELETED'. See
+  /// lib/shared/constants/activity_constants.dart for the full set.
+  final String action;
+
+  /// Pre-formatted, human-readable summary, e.g.
+  /// "Task 'Buy groceries' completed".
+  final String message;
+
+  /// Optional raw JSON payload for future use. Unused in this chat.
+  final String? metadata;
+  final DateTime createdAt;
+  const ActivityLog({
+    required this.id,
+    required this.entityType,
+    required this.entityId,
+    required this.action,
+    required this.message,
+    this.metadata,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['entity_type'] = Variable<String>(entityType);
+    map['entity_id'] = Variable<String>(entityId);
+    map['action'] = Variable<String>(action);
+    map['message'] = Variable<String>(message);
+    if (!nullToAbsent || metadata != null) {
+      map['metadata'] = Variable<String>(metadata);
+    }
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  ActivityLogsCompanion toCompanion(bool nullToAbsent) {
+    return ActivityLogsCompanion(
+      id: Value(id),
+      entityType: Value(entityType),
+      entityId: Value(entityId),
+      action: Value(action),
+      message: Value(message),
+      metadata: metadata == null && nullToAbsent
+          ? const Value.absent()
+          : Value(metadata),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory ActivityLog.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ActivityLog(
+      id: serializer.fromJson<String>(json['id']),
+      entityType: serializer.fromJson<String>(json['entityType']),
+      entityId: serializer.fromJson<String>(json['entityId']),
+      action: serializer.fromJson<String>(json['action']),
+      message: serializer.fromJson<String>(json['message']),
+      metadata: serializer.fromJson<String?>(json['metadata']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'entityType': serializer.toJson<String>(entityType),
+      'entityId': serializer.toJson<String>(entityId),
+      'action': serializer.toJson<String>(action),
+      'message': serializer.toJson<String>(message),
+      'metadata': serializer.toJson<String?>(metadata),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  ActivityLog copyWith({
+    String? id,
+    String? entityType,
+    String? entityId,
+    String? action,
+    String? message,
+    Value<String?> metadata = const Value.absent(),
+    DateTime? createdAt,
+  }) => ActivityLog(
+    id: id ?? this.id,
+    entityType: entityType ?? this.entityType,
+    entityId: entityId ?? this.entityId,
+    action: action ?? this.action,
+    message: message ?? this.message,
+    metadata: metadata.present ? metadata.value : this.metadata,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  ActivityLog copyWithCompanion(ActivityLogsCompanion data) {
+    return ActivityLog(
+      id: data.id.present ? data.id.value : this.id,
+      entityType: data.entityType.present
+          ? data.entityType.value
+          : this.entityType,
+      entityId: data.entityId.present ? data.entityId.value : this.entityId,
+      action: data.action.present ? data.action.value : this.action,
+      message: data.message.present ? data.message.value : this.message,
+      metadata: data.metadata.present ? data.metadata.value : this.metadata,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ActivityLog(')
+          ..write('id: $id, ')
+          ..write('entityType: $entityType, ')
+          ..write('entityId: $entityId, ')
+          ..write('action: $action, ')
+          ..write('message: $message, ')
+          ..write('metadata: $metadata, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    entityType,
+    entityId,
+    action,
+    message,
+    metadata,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ActivityLog &&
+          other.id == this.id &&
+          other.entityType == this.entityType &&
+          other.entityId == this.entityId &&
+          other.action == this.action &&
+          other.message == this.message &&
+          other.metadata == this.metadata &&
+          other.createdAt == this.createdAt);
+}
+
+class ActivityLogsCompanion extends UpdateCompanion<ActivityLog> {
+  final Value<String> id;
+  final Value<String> entityType;
+  final Value<String> entityId;
+  final Value<String> action;
+  final Value<String> message;
+  final Value<String?> metadata;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const ActivityLogsCompanion({
+    this.id = const Value.absent(),
+    this.entityType = const Value.absent(),
+    this.entityId = const Value.absent(),
+    this.action = const Value.absent(),
+    this.message = const Value.absent(),
+    this.metadata = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ActivityLogsCompanion.insert({
+    required String id,
+    required String entityType,
+    required String entityId,
+    required String action,
+    required String message,
+    this.metadata = const Value.absent(),
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       entityType = Value(entityType),
+       entityId = Value(entityId),
+       action = Value(action),
+       message = Value(message),
+       createdAt = Value(createdAt);
+  static Insertable<ActivityLog> custom({
+    Expression<String>? id,
+    Expression<String>? entityType,
+    Expression<String>? entityId,
+    Expression<String>? action,
+    Expression<String>? message,
+    Expression<String>? metadata,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (entityType != null) 'entity_type': entityType,
+      if (entityId != null) 'entity_id': entityId,
+      if (action != null) 'action': action,
+      if (message != null) 'message': message,
+      if (metadata != null) 'metadata': metadata,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ActivityLogsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? entityType,
+    Value<String>? entityId,
+    Value<String>? action,
+    Value<String>? message,
+    Value<String?>? metadata,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return ActivityLogsCompanion(
+      id: id ?? this.id,
+      entityType: entityType ?? this.entityType,
+      entityId: entityId ?? this.entityId,
+      action: action ?? this.action,
+      message: message ?? this.message,
+      metadata: metadata ?? this.metadata,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (entityType.present) {
+      map['entity_type'] = Variable<String>(entityType.value);
+    }
+    if (entityId.present) {
+      map['entity_id'] = Variable<String>(entityId.value);
+    }
+    if (action.present) {
+      map['action'] = Variable<String>(action.value);
+    }
+    if (message.present) {
+      map['message'] = Variable<String>(message.value);
+    }
+    if (metadata.present) {
+      map['metadata'] = Variable<String>(metadata.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ActivityLogsCompanion(')
+          ..write('id: $id, ')
+          ..write('entityType: $entityType, ')
+          ..write('entityId: $entityId, ')
+          ..write('action: $action, ')
+          ..write('message: $message, ')
+          ..write('metadata: $metadata, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
   late final $TasksTable tasks = $TasksTable(this);
   late final $AccountsTable accounts = $AccountsTable(this);
   late final $TransactionsTable transactions = $TransactionsTable(this);
+  late final $RemindersTable reminders = $RemindersTable(this);
+  late final $ActivityLogsTable activityLogs = $ActivityLogsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -1384,6 +2443,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     tasks,
     accounts,
     transactions,
+    reminders,
+    activityLogs,
   ];
 }
 
@@ -2033,6 +3094,520 @@ typedef $$TransactionsTableProcessedTableManager =
       Transaction,
       PrefetchHooks Function()
     >;
+typedef $$RemindersTableCreateCompanionBuilder =
+    RemindersCompanion Function({
+      required String id,
+      required String title,
+      required String entityType,
+      required String entityId,
+      required DateTime remindAt,
+      Value<String> repeatType,
+      Value<bool> completed,
+      required DateTime createdAt,
+      required DateTime updatedAt,
+      Value<int> rowid,
+    });
+typedef $$RemindersTableUpdateCompanionBuilder =
+    RemindersCompanion Function({
+      Value<String> id,
+      Value<String> title,
+      Value<String> entityType,
+      Value<String> entityId,
+      Value<DateTime> remindAt,
+      Value<String> repeatType,
+      Value<bool> completed,
+      Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
+      Value<int> rowid,
+    });
+
+class $$RemindersTableFilterComposer
+    extends Composer<_$AppDatabase, $RemindersTable> {
+  $$RemindersTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get entityId => $composableBuilder(
+    column: $table.entityId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get remindAt => $composableBuilder(
+    column: $table.remindAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get repeatType => $composableBuilder(
+    column: $table.repeatType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get completed => $composableBuilder(
+    column: $table.completed,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$RemindersTableOrderingComposer
+    extends Composer<_$AppDatabase, $RemindersTable> {
+  $$RemindersTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get entityId => $composableBuilder(
+    column: $table.entityId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get remindAt => $composableBuilder(
+    column: $table.remindAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get repeatType => $composableBuilder(
+    column: $table.repeatType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get completed => $composableBuilder(
+    column: $table.completed,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$RemindersTableAnnotationComposer
+    extends Composer<_$AppDatabase, $RemindersTable> {
+  $$RemindersTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get entityId =>
+      $composableBuilder(column: $table.entityId, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get remindAt =>
+      $composableBuilder(column: $table.remindAt, builder: (column) => column);
+
+  GeneratedColumn<String> get repeatType => $composableBuilder(
+    column: $table.repeatType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get completed =>
+      $composableBuilder(column: $table.completed, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$RemindersTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $RemindersTable,
+          Reminder,
+          $$RemindersTableFilterComposer,
+          $$RemindersTableOrderingComposer,
+          $$RemindersTableAnnotationComposer,
+          $$RemindersTableCreateCompanionBuilder,
+          $$RemindersTableUpdateCompanionBuilder,
+          (Reminder, BaseReferences<_$AppDatabase, $RemindersTable, Reminder>),
+          Reminder,
+          PrefetchHooks Function()
+        > {
+  $$RemindersTableTableManager(_$AppDatabase db, $RemindersTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$RemindersTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$RemindersTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$RemindersTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<String> entityType = const Value.absent(),
+                Value<String> entityId = const Value.absent(),
+                Value<DateTime> remindAt = const Value.absent(),
+                Value<String> repeatType = const Value.absent(),
+                Value<bool> completed = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => RemindersCompanion(
+                id: id,
+                title: title,
+                entityType: entityType,
+                entityId: entityId,
+                remindAt: remindAt,
+                repeatType: repeatType,
+                completed: completed,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String title,
+                required String entityType,
+                required String entityId,
+                required DateTime remindAt,
+                Value<String> repeatType = const Value.absent(),
+                Value<bool> completed = const Value.absent(),
+                required DateTime createdAt,
+                required DateTime updatedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => RemindersCompanion.insert(
+                id: id,
+                title: title,
+                entityType: entityType,
+                entityId: entityId,
+                remindAt: remindAt,
+                repeatType: repeatType,
+                completed: completed,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$RemindersTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $RemindersTable,
+      Reminder,
+      $$RemindersTableFilterComposer,
+      $$RemindersTableOrderingComposer,
+      $$RemindersTableAnnotationComposer,
+      $$RemindersTableCreateCompanionBuilder,
+      $$RemindersTableUpdateCompanionBuilder,
+      (Reminder, BaseReferences<_$AppDatabase, $RemindersTable, Reminder>),
+      Reminder,
+      PrefetchHooks Function()
+    >;
+typedef $$ActivityLogsTableCreateCompanionBuilder =
+    ActivityLogsCompanion Function({
+      required String id,
+      required String entityType,
+      required String entityId,
+      required String action,
+      required String message,
+      Value<String?> metadata,
+      required DateTime createdAt,
+      Value<int> rowid,
+    });
+typedef $$ActivityLogsTableUpdateCompanionBuilder =
+    ActivityLogsCompanion Function({
+      Value<String> id,
+      Value<String> entityType,
+      Value<String> entityId,
+      Value<String> action,
+      Value<String> message,
+      Value<String?> metadata,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+
+class $$ActivityLogsTableFilterComposer
+    extends Composer<_$AppDatabase, $ActivityLogsTable> {
+  $$ActivityLogsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get entityId => $composableBuilder(
+    column: $table.entityId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get action => $composableBuilder(
+    column: $table.action,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get message => $composableBuilder(
+    column: $table.message,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get metadata => $composableBuilder(
+    column: $table.metadata,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$ActivityLogsTableOrderingComposer
+    extends Composer<_$AppDatabase, $ActivityLogsTable> {
+  $$ActivityLogsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get entityId => $composableBuilder(
+    column: $table.entityId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get action => $composableBuilder(
+    column: $table.action,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get message => $composableBuilder(
+    column: $table.message,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get metadata => $composableBuilder(
+    column: $table.metadata,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$ActivityLogsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ActivityLogsTable> {
+  $$ActivityLogsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get entityId =>
+      $composableBuilder(column: $table.entityId, builder: (column) => column);
+
+  GeneratedColumn<String> get action =>
+      $composableBuilder(column: $table.action, builder: (column) => column);
+
+  GeneratedColumn<String> get message =>
+      $composableBuilder(column: $table.message, builder: (column) => column);
+
+  GeneratedColumn<String> get metadata =>
+      $composableBuilder(column: $table.metadata, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$ActivityLogsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $ActivityLogsTable,
+          ActivityLog,
+          $$ActivityLogsTableFilterComposer,
+          $$ActivityLogsTableOrderingComposer,
+          $$ActivityLogsTableAnnotationComposer,
+          $$ActivityLogsTableCreateCompanionBuilder,
+          $$ActivityLogsTableUpdateCompanionBuilder,
+          (
+            ActivityLog,
+            BaseReferences<_$AppDatabase, $ActivityLogsTable, ActivityLog>,
+          ),
+          ActivityLog,
+          PrefetchHooks Function()
+        > {
+  $$ActivityLogsTableTableManager(_$AppDatabase db, $ActivityLogsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ActivityLogsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ActivityLogsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ActivityLogsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> entityType = const Value.absent(),
+                Value<String> entityId = const Value.absent(),
+                Value<String> action = const Value.absent(),
+                Value<String> message = const Value.absent(),
+                Value<String?> metadata = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ActivityLogsCompanion(
+                id: id,
+                entityType: entityType,
+                entityId: entityId,
+                action: action,
+                message: message,
+                metadata: metadata,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String entityType,
+                required String entityId,
+                required String action,
+                required String message,
+                Value<String?> metadata = const Value.absent(),
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => ActivityLogsCompanion.insert(
+                id: id,
+                entityType: entityType,
+                entityId: entityId,
+                action: action,
+                message: message,
+                metadata: metadata,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$ActivityLogsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $ActivityLogsTable,
+      ActivityLog,
+      $$ActivityLogsTableFilterComposer,
+      $$ActivityLogsTableOrderingComposer,
+      $$ActivityLogsTableAnnotationComposer,
+      $$ActivityLogsTableCreateCompanionBuilder,
+      $$ActivityLogsTableUpdateCompanionBuilder,
+      (
+        ActivityLog,
+        BaseReferences<_$AppDatabase, $ActivityLogsTable, ActivityLog>,
+      ),
+      ActivityLog,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -2043,6 +3618,10 @@ class $AppDatabaseManager {
       $$AccountsTableTableManager(_db, _db.accounts);
   $$TransactionsTableTableManager get transactions =>
       $$TransactionsTableTableManager(_db, _db.transactions);
+  $$RemindersTableTableManager get reminders =>
+      $$RemindersTableTableManager(_db, _db.reminders);
+  $$ActivityLogsTableTableManager get activityLogs =>
+      $$ActivityLogsTableTableManager(_db, _db.activityLogs);
 }
 
 
@@ -2080,6 +3659,91 @@ class Accounts extends Table {
       text().withDefault(const Constant('INR'))();
 
   DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+============================================================
+FILE: lib\core\database\tables\activity_log_table.dart
+============================================================
+
+import 'package:drift/drift.dart';
+
+/// Single shared activity feed powering the Dashboard's Recent Activity
+/// widget (Chat 02 Database Architecture spec, Chat 03 Dashboard spec).
+///
+/// [message] is stored pre-formatted rather than reconstructed at read
+/// time from [entityType]/[entityId]. This avoids the widget needing to
+/// join back into every module's repository just to render a sentence â€”
+/// a deliberate denormalization the shared-infrastructure spec allows
+/// for via the [metadata] column, reserved for raw values a future
+/// feature (deep-linking to the original record, AI summaries, undo)
+/// might need.
+class ActivityLogs extends Table {
+  TextColumn get id => text()();
+
+  /// e.g. 'TASK', 'ACCOUNT', 'TRANSACTION'.
+  TextColumn get entityType => text()();
+
+  TextColumn get entityId => text()();
+
+  /// e.g. 'TASK_CREATED', 'TRANSACTION_DELETED'. See
+  /// lib/shared/constants/activity_constants.dart for the full set.
+  TextColumn get action => text()();
+
+  /// Pre-formatted, human-readable summary, e.g.
+  /// "Task 'Buy groceries' completed".
+  TextColumn get message => text()();
+
+  /// Optional raw JSON payload for future use. Unused in this chat.
+  TextColumn get metadata => text().nullable()();
+
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+============================================================
+FILE: lib\core\database\tables\reminder_table.dart
+============================================================
+
+import 'package:drift/drift.dart';
+
+/// Shared Reminder entity (Chat 02 Database Architecture spec).
+///
+/// Simplification for this chat: rather than the full junction-table
+/// pattern (TaskReminder, InterviewReminder, etc.) specced for later,
+/// this stores [entityType]/[entityId] directly on the Reminder row.
+/// This gets a working, queryable Reminder table in place now; if a
+/// future chat needs many-to-many reminders it can migrate to junction
+/// tables without changing the columns that matter here. Not wired
+/// into any UI yet in this chat â€” the table + repository exist so
+/// Chat 3's ActivityLog work has a sibling shared entity to sit next
+/// to, and so a future "reminders" feature has somewhere to start.
+class Reminders extends Table {
+  TextColumn get id => text()();
+
+  TextColumn get title => text()();
+
+  /// The entity this reminder belongs to, e.g. 'TASK', 'TRANSACTION'.
+  TextColumn get entityType => text()();
+
+  TextColumn get entityId => text()();
+
+  DateTimeColumn get remindAt => dateTime()();
+
+  /// NONE, DAILY, WEEKLY, MONTHLY, YEARLY.
+  TextColumn get repeatType =>
+      text().withDefault(const Constant('NONE'))();
+
+  BoolColumn get completed =>
+      boolean().withDefault(const Constant(false))();
+
+  DateTimeColumn get createdAt => dateTime()();
+
+  DateTimeColumn get updatedAt => dateTime()();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -2697,6 +4361,7 @@ FILE: lib\dashboard\registry\default_dashboard_widgets.dart
 
 import 'package:flutter/material.dart';
 
+import '../../features/dashboard/components/recent_activity_widget.dart';
 import '../../features/finance/widgets/finance_dashboard_widget.dart';
 import '../models/dashboard_widget.dart';
 import 'widget_registry.dart';
@@ -2751,8 +4416,18 @@ class DefaultDashboardWidgets {
         ),
       ),
     );
+
+    WidgetRegistry.register(
+      DashboardWidgetModel(
+        id: 'recent_activity',
+        title: 'Recent Activity',
+        size: DashboardWidgetSize.large,
+        order: 4,
+        builder: (_) => const RecentActivityWidget(),
+      ),
+    );
   }
-}  
+}
 
 ============================================================
 FILE: lib\dashboard\registry\widget_registry.dart
@@ -3252,6 +4927,145 @@ class DashboardHeader extends StatelessWidget {
         ],
         ],
       ),
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\dashboard\components\recent_activity_widget.dart
+============================================================
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/database/app_database.dart';
+import '../../../core/theme/design_tokens/app_colors.dart';
+import '../../../core/theme/design_tokens/app_spacing.dart';
+import '../../../shared/constants/activity_constants.dart';
+import '../../../shared/providers/activity_provider.dart';
+
+/// Reads the shared ActivityLog directly. Per the Dashboard OS spec,
+/// this is the only place Recent Activity is rendered, and it never
+/// duplicates data â€” every row is a real, persisted ActivityLog record
+/// written by a feature controller (Task/Finance today).
+class RecentActivityWidget extends ConsumerWidget {
+  const RecentActivityWidget({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final activityAsync = ref.watch(recentActivityProvider);
+
+    return activityAsync.when(
+      data: (items) {
+        if (items.isEmpty) {
+          return const _EmptyState();
+        }
+
+        return ListView.separated(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: items.length,
+          separatorBuilder: (_, _) =>
+              const SizedBox(height: AppSpacing.xs),
+          itemBuilder: (context, index) => _ActivityRow(entry: items[index]),
+        );
+      },
+      loading: () => const Center(
+        child: Padding(
+          padding: EdgeInsets.all(AppSpacing.md),
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+      ),
+      error: (error, _) => Center(
+        child: Text(
+          'Unable to load recent activity.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ),
+    );
+  }
+}
+
+class _EmptyState extends StatelessWidget {
+  const _EmptyState();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Padding(
+      padding: EdgeInsets.symmetric(vertical: AppSpacing.md),
+      child: Text('Nothing has happened yet. Start by creating a task.'),
+    );
+  }
+}
+
+class _ActivityRow extends StatelessWidget {
+  const _ActivityRow({required this.entry});
+
+  final ActivityLog entry;
+
+  IconData get _icon {
+    switch (entry.entityType) {
+      case EntityTypes.task:
+        return Icons.task_alt;
+      case EntityTypes.account:
+        return Icons.account_balance_wallet_outlined;
+      case EntityTypes.transaction:
+        return Icons.receipt_long_outlined;
+      default:
+        return Icons.circle_outlined;
+    }
+  }
+
+  Color get _color {
+    if (entry.action.endsWith('DELETED')) return AppColors.error;
+    if (entry.action.endsWith('CREATED') ||
+        entry.action.endsWith('ADDED') ||
+        entry.action.endsWith('COMPLETED')) {
+      return AppColors.success;
+    }
+    return AppColors.info;
+  }
+
+  String get _relativeTime {
+    final diff = DateTime.now().difference(entry.createdAt);
+
+    if (diff.inMinutes < 1) return 'Just now';
+    if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
+    if (diff.inHours < 24) return '${diff.inHours}h ago';
+    if (diff.inDays < 7) return '${diff.inDays}d ago';
+
+    final date = entry.createdAt;
+    return '${date.day}/${date.month}/${date.year}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        CircleAvatar(
+          radius: 14,
+          backgroundColor: _color.withValues(alpha: 0.12),
+          child: Icon(_icon, size: 14, color: _color),
+        ),
+        const SizedBox(width: AppSpacing.sm),
+        Expanded(
+          child: Text(
+            entry.message,
+            style: theme.textTheme.bodyMedium,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        const SizedBox(width: AppSpacing.xs),
+        Text(
+          _relativeTime,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.outline,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -4229,6 +6043,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../shared/constants/activity_constants.dart';
+import '../../../shared/providers/activity_provider.dart';
 import '../../../shared/providers/finance_provider.dart';
 import '../../../shared/repositories/finance_repository.dart';
 
@@ -4243,6 +6059,8 @@ final financeControllerProvider = Provider<FinanceController>((ref) {
 /// touches a transaction amount must also apply the matching delta to
 /// the owning account. This class is the single place that does that,
 /// so no UI code ever needs to reason about balance math directly.
+/// As of Chat 3, it's also the single place Finance writes to
+/// ActivityLog â€” same reasoning, one owner for one kind of side effect.
 class FinanceController {
   FinanceController(this.ref);
 
@@ -4250,8 +6068,7 @@ class FinanceController {
 
   final Uuid _uuid = const Uuid();
 
-  FinanceRepository get _repository =>
-      ref.read(financeRepositoryProvider);
+  FinanceRepository get _repository => ref.read(financeRepositoryProvider);
 
   // ---------------- Accounts ----------------
 
@@ -4260,15 +6077,26 @@ class FinanceController {
     double openingBalance = 0,
     String currency = 'INR',
   }) async {
+    final id = _uuid.v4();
+    final trimmedName = name.trim();
+
     final companion = AccountsCompanion.insert(
-      id: _uuid.v4(),
-      name: name.trim(),
+      id: id,
+      name: trimmedName,
       balance: Value(openingBalance),
       currency: Value(currency),
       createdAt: DateTime.now(),
     );
 
     await _repository.insertAccount(companion);
+
+    await logActivity(
+      ref,
+      entityType: EntityTypes.account,
+      entityId: id,
+      action: ActivityActions.accountCreated,
+      message: "Account '$trimmedName' created",
+    );
 
     _refreshAll();
   }
@@ -4278,18 +6106,38 @@ class FinanceController {
     required String name,
     required String currency,
   }) async {
+    final trimmedName = name.trim();
+
     final updated = account.copyWith(
-      name: name.trim(),
+      name: trimmedName,
       currency: currency.trim(),
     );
 
     await _repository.updateAccount(updated);
 
+    await logActivity(
+      ref,
+      entityType: EntityTypes.account,
+      entityId: account.id,
+      action: ActivityActions.accountUpdated,
+      message: "Account '$trimmedName' updated",
+    );
+
     _refreshAll();
   }
 
   Future<void> deleteAccount(String id) async {
+    final account = await _repository.getAccount(id);
+
     await _repository.deleteAccount(id);
+
+    await logActivity(
+      ref,
+      entityType: EntityTypes.account,
+      entityId: id,
+      action: ActivityActions.accountDeleted,
+      message: "Account '${account?.name ?? 'Unknown'}' deleted",
+    );
 
     _refreshAll();
   }
@@ -4305,11 +6153,14 @@ class FinanceController {
     String? note,
     required DateTime date,
   }) async {
+    final id = _uuid.v4();
+    final trimmedCategory = category.trim();
+
     final companion = TransactionsCompanion.insert(
-      id: _uuid.v4(),
+      id: id,
       accountId: accountId,
       amount: amount,
-      category: category.trim(),
+      category: trimmedCategory,
       note: Value(note),
       date: date,
     );
@@ -4317,6 +6168,17 @@ class FinanceController {
     await _repository.insertTransaction(companion);
 
     await _applyBalanceDelta(accountId: accountId, delta: amount);
+
+    final direction = amount >= 0 ? 'Income' : 'Expense';
+
+    await logActivity(
+      ref,
+      entityType: EntityTypes.transaction,
+      entityId: id,
+      action: ActivityActions.transactionAdded,
+      message:
+          "$direction '$trimmedCategory' recorded (${amount.abs().toStringAsFixed(2)})",
+    );
 
     _refreshAll();
   }
@@ -4337,10 +6199,12 @@ class FinanceController {
       delta: -transaction.amount,
     );
 
+    final trimmedCategory = category.trim();
+
     final updated = transaction.copyWith(
       accountId: accountId,
       amount: amount,
-      category: category.trim(),
+      category: trimmedCategory,
       note: Value(note),
       date: date,
     );
@@ -4349,6 +6213,14 @@ class FinanceController {
 
     // Apply the new transaction's effect on its (possibly new) account.
     await _applyBalanceDelta(accountId: accountId, delta: amount);
+
+    await logActivity(
+      ref,
+      entityType: EntityTypes.transaction,
+      entityId: transaction.id,
+      action: ActivityActions.transactionUpdated,
+      message: "Transaction '$trimmedCategory' updated",
+    );
 
     _refreshAll();
   }
@@ -4359,6 +6231,14 @@ class FinanceController {
     await _applyBalanceDelta(
       accountId: transaction.accountId,
       delta: -transaction.amount,
+    );
+
+    await logActivity(
+      ref,
+      entityType: EntityTypes.transaction,
+      entityId: transaction.id,
+      action: ActivityActions.transactionDeleted,
+      message: "Transaction '${transaction.category}' deleted",
     );
 
     _refreshAll();
@@ -4382,6 +6262,7 @@ class FinanceController {
   void _refreshAll() {
     ref.invalidate(accountsProvider);
     ref.invalidate(transactionsProvider);
+    ref.invalidate(recentActivityProvider);
   }
 }
 
@@ -5666,6 +7547,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../shared/constants/activity_constants.dart';
+import '../../../shared/providers/activity_provider.dart';
 import '../../../shared/providers/task_provider.dart';
 import '../../../shared/repositories/task_repository.dart';
 
@@ -5680,8 +7563,7 @@ class TaskController {
 
   final Uuid _uuid = const Uuid();
 
-  TaskRepository get _repository =>
-      ref.read(taskRepositoryProvider);
+  TaskRepository get _repository => ref.read(taskRepositoryProvider);
 
   Future<void> createTask({
     required String title,
@@ -5689,9 +7571,12 @@ class TaskController {
     String category = 'General',
     DateTime? dueDate,
   }) async {
+    final id = _uuid.v4();
+    final trimmedTitle = title.trim();
+
     final companion = TasksCompanion.insert(
-      id: _uuid.v4(),
-      title: title.trim(),
+      id: id,
+      title: trimmedTitle,
       description: Value(description),
       category: Value(category),
       dueDate: Value(dueDate),
@@ -5700,42 +7585,87 @@ class TaskController {
 
     await _repository.insertTask(companion);
 
-    ref.invalidate(taskListProvider);
+    await logActivity(
+      ref,
+      entityType: EntityTypes.task,
+      entityId: id,
+      action: ActivityActions.taskCreated,
+      message: "Task '$trimmedTitle' created",
+    );
+
+    _refreshAll();
   }
 
   Future<void> updateTask({
-  required Task task,
-  required String title,
-  String? description,
-  required String category,
-  DateTime? dueDate,
-}) async {
-  final updatedTask = task.copyWith(
-    title: title.trim(),
-    description: Value(description),
-    category: category.trim(),
-    dueDate: Value(dueDate),
-  );
+    required Task task,
+    required String title,
+    String? description,
+    required String category,
+    DateTime? dueDate,
+  }) async {
+    final trimmedTitle = title.trim();
 
-  await _repository.updateTask(updatedTask);
+    final updatedTask = task.copyWith(
+      title: trimmedTitle,
+      description: Value(description),
+      category: category.trim(),
+      dueDate: Value(dueDate),
+    );
 
-  ref.invalidate(taskListProvider);
-}
+    await _repository.updateTask(updatedTask);
+
+    await logActivity(
+      ref,
+      entityType: EntityTypes.task,
+      entityId: task.id,
+      action: ActivityActions.taskUpdated,
+      message: "Task '$trimmedTitle' updated",
+    );
+
+    _refreshAll();
+  }
 
   Future<void> deleteTask(String id) async {
+    // Fetched before delete purely so the ActivityLog message can name
+    // the task â€” the row itself is gone by the time we'd otherwise read it.
+    final task = await _repository.getTask(id);
+
     await _repository.deleteTask(id);
 
-    ref.invalidate(taskListProvider);
+    await logActivity(
+      ref,
+      entityType: EntityTypes.task,
+      entityId: id,
+      action: ActivityActions.taskDeleted,
+      message: "Task '${task?.title ?? 'Unknown'}' deleted",
+    );
+
+    _refreshAll();
   }
 
   Future<void> toggleCompleted(Task task) async {
-    final updated = task.copyWith(
-      completed: !task.completed,
-    );
+    final updated = task.copyWith(completed: !task.completed);
 
     await _repository.updateTask(updated);
 
+    await logActivity(
+      ref,
+      entityType: EntityTypes.task,
+      entityId: task.id,
+      action: updated.completed
+          ? ActivityActions.taskCompleted
+          : ActivityActions.taskReopened,
+      message: updated.completed
+          ? "Task '${task.title}' completed"
+          : "Task '${task.title}' reopened",
+    );
+
+    _refreshAll();
+  }
+
+  void _refreshAll() {
     ref.invalidate(taskListProvider);
+    ref.invalidate(recentActivityProvider);
   }
 }
 
@@ -6291,6 +8221,96 @@ class AureusTextField extends StatelessWidget {
 }
 
 ============================================================
+FILE: lib\shared\constants\activity_constants.dart
+============================================================
+
+/// EntityType and Action string constants for the shared ActivityLog.
+///
+/// Stored as plain TEXT columns (per the Database Architecture SQLite
+/// notes: "store enums as strings for readability and easier
+/// migrations") rather than a Drift-generated enum type â€” matching how
+/// Task.category and Transaction's implicit income/expense sign are
+/// already handled in this codebase.
+class EntityTypes {
+  EntityTypes._();
+
+  static const String task = 'TASK';
+  static const String account = 'ACCOUNT';
+  static const String transaction = 'TRANSACTION';
+}
+
+class ActivityActions {
+  ActivityActions._();
+
+  static const String taskCreated = 'TASK_CREATED';
+  static const String taskCompleted = 'TASK_COMPLETED';
+  static const String taskReopened = 'TASK_REOPENED';
+  static const String taskUpdated = 'TASK_UPDATED';
+  static const String taskDeleted = 'TASK_DELETED';
+
+  static const String accountCreated = 'ACCOUNT_CREATED';
+  static const String accountUpdated = 'ACCOUNT_UPDATED';
+  static const String accountDeleted = 'ACCOUNT_DELETED';
+
+  static const String transactionAdded = 'TRANSACTION_ADDED';
+  static const String transactionUpdated = 'TRANSACTION_UPDATED';
+  static const String transactionDeleted = 'TRANSACTION_DELETED';
+}
+
+============================================================
+FILE: lib\shared\providers\activity_provider.dart
+============================================================
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../core/database/app_database.dart';
+import '../../core/database/database_provider.dart';
+import '../repositories/activity_log_repository.dart';
+import '../repositories/reminder_repository.dart';
+
+final activityLogRepositoryProvider =
+    Provider<ActivityLogRepository>((ref) {
+  return ActivityLogRepository(ref.watch(databaseProvider));
+});
+
+final reminderRepositoryProvider = Provider<ReminderRepository>((ref) {
+  return ReminderRepository(ref.watch(databaseProvider));
+});
+
+const _uuid = Uuid();
+
+/// Convenience so every feature controller writes an ActivityLog entry
+/// the same way, instead of each one generating its own UUID and
+/// repeating the same repository call shape. Task and Finance
+/// controllers both call this after every create/update/delete.
+Future<void> logActivity(
+  Ref ref, {
+  required String entityType,
+  required String entityId,
+  required String action,
+  required String message,
+  String? metadata,
+}) {
+  return ref.read(activityLogRepositoryProvider).log(
+        id: _uuid.v4(),
+        entityType: entityType,
+        entityId: entityId,
+        action: action,
+        message: message,
+        metadata: metadata,
+      );
+}
+
+/// Most recent activity across every module, newest first. Consumed
+/// directly by the Dashboard's Recent Activity widget â€” nothing else
+/// should query ActivityLogs independently (One Source of Truth).
+final recentActivityProvider =
+    FutureProvider<List<ActivityLog>>((ref) async {
+  return ref.watch(activityLogRepositoryProvider).getRecent(limit: 10);
+});
+
+============================================================
 FILE: lib\shared\providers\category_provider.dart
 ============================================================
 
@@ -6711,6 +8731,50 @@ final taskListProvider = FutureProvider<List<Task>>((ref) async {
 });
 
 ============================================================
+FILE: lib\shared\repositories\activity_log_repository.dart
+============================================================
+
+import 'package:drift/drift.dart';
+
+import '../../core/database/app_database.dart';
+
+class ActivityLogRepository {
+  ActivityLogRepository(this._database);
+
+  final AppDatabase _database;
+
+  Future<void> log({
+    required String id,
+    required String entityType,
+    required String entityId,
+    required String action,
+    required String message,
+    String? metadata,
+  }) async {
+    await _database.into(_database.activityLogs).insert(
+          ActivityLogsCompanion.insert(
+            id: id,
+            entityType: entityType,
+            entityId: entityId,
+            action: action,
+            message: message,
+            metadata: Value(metadata),
+            createdAt: DateTime.now(),
+          ),
+        );
+  }
+
+  Future<List<ActivityLog>> getRecent({int limit = 10}) {
+    return (_database.select(_database.activityLogs)
+          ..orderBy([
+            (a) => OrderingTerm.desc(a.createdAt),
+          ])
+          ..limit(limit))
+        .get();
+  }
+}
+
+============================================================
 FILE: lib\shared\repositories\category_repository.dart
 ============================================================
 
@@ -6850,6 +8914,57 @@ class FinanceRepository {
   ) async {
     await (_database.delete(_database.transactions)
           ..where((t) => t.id.equals(id)))
+        .go();
+  }
+}
+
+============================================================
+FILE: lib\shared\repositories\reminder_repository.dart
+============================================================
+
+import 'package:drift/drift.dart';
+
+import '../../core/database/app_database.dart';
+
+class ReminderRepository {
+  ReminderRepository(this._database);
+
+  final AppDatabase _database;
+
+  Future<List<Reminder>> getAll() {
+    return _database.select(_database.reminders).get();
+  }
+
+  Future<List<Reminder>> upcoming() {
+    return (_database.select(_database.reminders)
+          ..where((r) => r.completed.equals(false)))
+        .get();
+  }
+
+  Future<void> insertReminder(RemindersCompanion reminder) async {
+    await _database.into(_database.reminders).insert(reminder);
+  }
+
+  Future<void> updateReminder(Reminder reminder) async {
+    await _database.update(_database.reminders).replace(reminder);
+  }
+
+  Future<void> deleteReminder(String id) async {
+    await (_database.delete(_database.reminders)
+          ..where((r) => r.id.equals(id)))
+        .go();
+  }
+
+  Future<void> deleteForEntity({
+    required String entityType,
+    required String entityId,
+  }) async {
+    await (_database.delete(_database.reminders)
+          ..where(
+            (r) =>
+                r.entityType.equals(entityType) &
+                r.entityId.equals(entityId),
+          ))
         .go();
   }
 }
