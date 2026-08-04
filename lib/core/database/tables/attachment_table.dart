@@ -3,10 +3,6 @@ import 'package:drift/drift.dart';
 /// Shared Attachment entity (Chat 02 spec). Stores a reference to a
 /// file on disk plus which entity it belongs to. Direct
 /// entityType/entityId linking, same pattern as Reminders/Notes.
-/// File-picker UI and actual file copy/storage logic are out of scope
-/// for this chat — this lands the table + repository so Documents OS
-/// (Chat 5) has something to build on rather than inventing its own
-/// attachment mechanism.
 class Attachments extends Table {
   TextColumn get id => text()();
 
@@ -21,6 +17,11 @@ class Attachments extends Table {
   IntColumn get fileSize => integer().nullable()();
 
   TextColumn get mimeType => text().nullable()();
+
+  /// Optional folder grouping. Used only by Documents OS standalone
+  /// documents (entityType == DOCUMENT). Attachments belonging to
+  /// other modules (e.g. a receipt on a Transaction) leave this null.
+  TextColumn get folderId => text().nullable()();
 
   DateTimeColumn get createdAt => dateTime()();
 

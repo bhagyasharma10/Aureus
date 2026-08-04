@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../features/dashboard/components/recent_activity_widget.dart';
+import '../../features/documents/widgets/documents_dashboard_widget.dart';
 import '../../features/finance/widgets/finance_dashboard_widget.dart';
 import '../models/dashboard_widget.dart';
 import 'widget_registry.dart';
@@ -44,10 +45,23 @@ class DefaultDashboardWidgets {
 
     WidgetRegistry.register(
       DashboardWidgetModel(
+        id: 'documents',
+        title: 'Documents',
+        size: DashboardWidgetSize.medium,
+        order: 3,
+        builder: (_) => const Padding(
+          padding: EdgeInsets.all(4),
+          child: DocumentsDashboardWidget(),
+        ),
+      ),
+    );
+
+    WidgetRegistry.register(
+      DashboardWidgetModel(
         id: 'status',
         title: 'System Status',
         size: DashboardWidgetSize.medium,
-        order: 3,
+        order: 4,
         builder: (_) => const Card(
           child: Center(
             child: Text('System Ready'),
@@ -61,7 +75,7 @@ class DefaultDashboardWidgets {
         id: 'recent_activity',
         title: 'Recent Activity',
         size: DashboardWidgetSize.large,
-        order: 4,
+        order: 5,
         builder: (_) => const RecentActivityWidget(),
       ),
     );

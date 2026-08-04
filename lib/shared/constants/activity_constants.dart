@@ -1,16 +1,12 @@
 /// EntityType and Action string constants for the shared ActivityLog.
-///
-/// Stored as plain TEXT columns (per the Database Architecture SQLite
-/// notes: "store enums as strings for readability and easier
-/// migrations") rather than a Drift-generated enum type — matching how
-/// Task.category and Transaction's implicit income/expense sign are
-/// already handled in this codebase.
 class EntityTypes {
   EntityTypes._();
 
   static const String task = 'TASK';
   static const String account = 'ACCOUNT';
   static const String transaction = 'TRANSACTION';
+  static const String document = 'DOCUMENT';
+  static const String folder = 'FOLDER';
 }
 
 class ActivityActions {
@@ -29,4 +25,13 @@ class ActivityActions {
   static const String transactionAdded = 'TRANSACTION_ADDED';
   static const String transactionUpdated = 'TRANSACTION_UPDATED';
   static const String transactionDeleted = 'TRANSACTION_DELETED';
+
+  static const String documentUploaded = 'DOCUMENT_UPLOADED';
+  static const String documentDeleted = 'DOCUMENT_DELETED';
+  static const String documentRenamed = 'DOCUMENT_RENAMED';
+  static const String documentMoved = 'DOCUMENT_MOVED';
+
+  static const String folderCreated = 'FOLDER_CREATED';
+  static const String folderRenamed = 'FOLDER_RENAMED';
+  static const String folderDeleted = 'FOLDER_DELETED';
 }

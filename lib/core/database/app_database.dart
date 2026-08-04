@@ -9,6 +9,7 @@ import 'tables/account_table.dart';
 import 'tables/activity_log_table.dart';
 import 'tables/attachment_table.dart';
 import 'tables/entity_tag_table.dart';
+import 'tables/folder_table.dart';
 import 'tables/note_table.dart';
 import 'tables/reminder_table.dart';
 import 'tables/tag_table.dart';
@@ -28,13 +29,14 @@ part 'app_database.g.dart';
     EntityTags,
     Notes,
     Attachments,
+    Folders,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -51,6 +53,10 @@ class AppDatabase extends _$AppDatabase {
             await m.createTable(entityTags);
             await m.createTable(notes);
             await m.createTable(attachments);
+          }
+          if (from < 4) {
+            await m.createTable(folders);
+            await m.addColumn(attachments, attachments.folderId);
           }
         },
       );

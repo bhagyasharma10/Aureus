@@ -21,7 +21,7 @@ final attachmentRepositoryProvider = Provider<AttachmentRepository>((ref) {
   return AttachmentRepository(ref.watch(databaseProvider));
 });
 
-/// All tags in the system, alphabetical — feeds TagSelector's
+/// All tags in the system, alphabetical â€” feeds TagSelector's
 /// autocomplete/creation UI.
 final allTagsProvider = FutureProvider<List<Tag>>((ref) {
   return ref.watch(tagRepositoryProvider).getAllTags();
@@ -52,6 +52,11 @@ final entityAttachmentsProvider = FutureProvider.family<List<Attachment>,
         entityType: key.entityType,
         entityId: key.entityId,
       );
+});
+
+/// Standalone documents managed by Documents OS, newest first.
+final standaloneDocumentsProvider = FutureProvider<List<Attachment>>((ref) {
+  return ref.watch(attachmentRepositoryProvider).getStandaloneDocuments();
 });
 
 /// Coordinates Tag/Note writes so widgets never touch a repository

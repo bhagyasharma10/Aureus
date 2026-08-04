@@ -35,6 +35,10 @@ dependencies:
   collection: any
   path: any
 
+  # File handling (Documents OS)
+  file_picker: ^8.1.4
+  url_launcher: ^6.3.1
+
   # Local Storage
   path_provider: any
   shared_preferences: any
