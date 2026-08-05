@@ -5,11 +5,14 @@ import 'package:drift/native.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'tables/academic_event_table.dart';
 import 'tables/account_table.dart';
 import 'tables/activity_log_table.dart';
 import 'tables/attachment_table.dart';
+import 'tables/course_table.dart';
 import 'tables/entity_tag_table.dart';
 import 'tables/folder_table.dart';
+import 'tables/institution_table.dart';
 import 'tables/note_table.dart';
 import 'tables/reminder_table.dart';
 import 'tables/tag_table.dart';
@@ -30,13 +33,16 @@ part 'app_database.g.dart';
     Notes,
     Attachments,
     Folders,
+    Institutions,
+    Courses,
+    AcademicEvents,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -57,6 +63,11 @@ class AppDatabase extends _$AppDatabase {
           if (from < 4) {
             await m.createTable(folders);
             await m.addColumn(attachments, attachments.folderId);
+          }
+          if (from < 5) {
+            await m.createTable(institutions);
+            await m.createTable(courses);
+            await m.createTable(academicEvents);
           }
         },
       );
