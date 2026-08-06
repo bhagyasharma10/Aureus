@@ -43,6 +43,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/router/app_router.dart';
 import '../core/theme/theme/app_theme.dart';
 import '../core/theme/theme/theme_provider.dart';
+import '../shared/providers/preference_provider.dart';
 
 class AureusApp extends ConsumerWidget {
   const AureusApp({super.key});
@@ -50,14 +51,16 @@ class AureusApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final themeMode = ref.watch(themeModeProvider);
+    final reducedMotion = ref.watch(reducedMotionProvider);
+    final router = ref.watch(appRouterProvider);
 
     return MaterialApp.router(
       title: 'Aureus',
       debugShowCheckedModeBanner: false,
-      theme: AureusTheme.light,
-      darkTheme: AureusTheme.dark,
+      theme: AureusTheme.light(reducedMotion: reducedMotion),
+      darkTheme: AureusTheme.dark(reducedMotion: reducedMotion),
       themeMode: themeMode,
-      routerConfig: appRouter,
+      routerConfig: router,
     );
   }
 }
@@ -9699,6 +9702,7 @@ final searchEngineProvider = Provider<SearchEngine>(
 FILE: lib\core\router\app_router.dart
 ============================================================
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/academic/pages/academic_page.dart';
@@ -9708,46 +9712,64 @@ import '../../features/documents/pages/documents_page.dart';
 import '../../features/finance/pages/finance_page.dart';
 import '../../features/settings/pages/settings_page.dart';
 import '../../features/tasks/pages/tasks_page.dart';
+import '../../shared/providers/preference_provider.dart';
 
-final GoRouter appRouter = GoRouter(
-  initialLocation: '/',
-  routes: [
-    ShellRoute(
-      builder: (context, state, child) {
-        return AppShell(
-          location: state.uri.toString(),
-          child: child,
-        );
-      },
-      routes: [
-        GoRoute(
-          path: '/',
-          builder: (context, state) => const DashboardPage(),
-        ),
-        GoRoute(
-          path: '/tasks',
-          builder: (context, state) => const TasksPage(),
-        ),
-        GoRoute(
-          path: '/finance',
-          builder: (context, state) => const FinancePage(),
-        ),
-        GoRoute(
-          path: '/academic',
-          builder: (context, state) => const AcademicPage(),
-        ),
-        GoRoute(
-          path: '/documents',
-          builder: (context, state) => const DocumentsPage(),
-        ),
-        GoRoute(
-          path: '/settings',
-          builder: (context, state) => const SettingsPage(),
-        ),
-      ],
-    ),
-  ],
-);
+/// The router is now built through a provider (rather than a bare
+/// top-level `final`) so its `initialLocation` can read the user's
+/// saved Default Landing Page preference (Chat 09) at construction
+/// time. Navigation itself still goes exclusively through go_router
+/// (Rule 10) -- this only changes how the GoRouter instance is
+/// created, not how screens navigate. Changing the landing page
+/// preference takes effect on next launch, not live, since GoRouter
+/// isn't rebuilt mid-session over a settings change.
+final appRouterProvider = Provider<GoRouter>((ref) {
+  final landingPage =
+      ref.read(preferenceRepositoryProvider).getDefaultLandingPage();
+
+  final validPaths = aureusNavItems.map((item) => item.path).toSet();
+  final initialLocation =
+      validPaths.contains(landingPage) ? landingPage : '/';
+
+  return GoRouter(
+    initialLocation: initialLocation,
+    routes: [
+      ShellRoute(
+        builder: (context, state, child) {
+          return AppShell(
+            location: state.uri.toString(),
+            child: child,
+          );
+        },
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (context, state) => const DashboardPage(),
+          ),
+          GoRoute(
+            path: '/tasks',
+            builder: (context, state) => const TasksPage(),
+          ),
+          GoRoute(
+            path: '/finance',
+            builder: (context, state) => const FinancePage(),
+          ),
+          GoRoute(
+            path: '/academic',
+            builder: (context, state) => const AcademicPage(),
+          ),
+          GoRoute(
+            path: '/documents',
+            builder: (context, state) => const DocumentsPage(),
+          ),
+          GoRoute(
+            path: '/settings',
+            builder: (context, state) => const SettingsPage(),
+          ),
+        ],
+      ),
+    ],
+  );
+});
 
 ============================================================
 FILE: lib\core\theme\design_tokens\app_breakpoints.dart
@@ -10026,10 +10048,44 @@ import 'package:flutter/material.dart';
 import '../design_tokens/app_colors.dart';
 import '../design_tokens/app_typography.dart';
 
+/// Page transition builder used when Reduced Motion is enabled
+/// (Settings, Chat 09). Renders the destination immediately with no
+/// slide/fade rather than trying to retrofit every individual
+/// animation in the app -- go_router page transitions are the one
+/// motion effect common to every screen, so this is the honest,
+/// meaningfully-wired slice of "respect reduced motion" for this
+/// chat. Per-widget animations (hover, dialog open/close, etc.) are
+/// not yet audited against this preference -- see Master Plan
+/// Section 2.
+class _InstantPageTransitionsBuilder extends PageTransitionsBuilder {
+  const _InstantPageTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    return child;
+  }
+}
+
+const _instantPageTransitionsTheme = PageTransitionsTheme(
+  builders: {
+    TargetPlatform.android: _InstantPageTransitionsBuilder(),
+    TargetPlatform.iOS: _InstantPageTransitionsBuilder(),
+    TargetPlatform.linux: _InstantPageTransitionsBuilder(),
+    TargetPlatform.macOS: _InstantPageTransitionsBuilder(),
+    TargetPlatform.windows: _InstantPageTransitionsBuilder(),
+  },
+);
+
 final class AureusTheme {
   AureusTheme._();
 
-  static ThemeData get light {
+  static ThemeData light({bool reducedMotion = false}) {
     final scheme = ColorScheme.fromSeed(
       seedColor: AppColors.primary,
       brightness: Brightness.light,
@@ -10042,6 +10098,9 @@ final class AureusTheme {
       scaffoldBackgroundColor: AppColors.backgroundLight,
       textTheme: AppTypography.textTheme,
       dividerColor: AppColors.outline,
+      pageTransitionsTheme: reducedMotion
+          ? _instantPageTransitionsTheme
+          : const PageTransitionsTheme(),
       appBarTheme: const AppBarTheme(
         elevation: 0,
         centerTitle: false,
@@ -10058,7 +10117,7 @@ final class AureusTheme {
     );
   }
 
-  static ThemeData get dark {
+  static ThemeData dark({bool reducedMotion = false}) {
     final scheme = ColorScheme.fromSeed(
       seedColor: AppColors.primary,
       brightness: Brightness.dark,
@@ -10071,6 +10130,9 @@ final class AureusTheme {
       scaffoldBackgroundColor: AppColors.backgroundDark,
       textTheme: AppTypography.textTheme,
       dividerColor: AppColors.outlineDark,
+      pageTransitionsTheme: reducedMotion
+          ? _instantPageTransitionsTheme
+          : const PageTransitionsTheme(),
       appBarTheme: const AppBarTheme(
         elevation: 0,
         centerTitle: false,
@@ -10095,19 +10157,23 @@ FILE: lib\core\theme\theme\theme_provider.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../shared/providers/preference_provider.dart';
+
 class ThemeModeNotifier extends Notifier<ThemeMode> {
   @override
-  ThemeMode build() => ThemeMode.system;
+  ThemeMode build() {
+    return ref.read(preferenceRepositoryProvider).getThemeMode();
+  }
 
   void setThemeMode(ThemeMode mode) {
     state = mode;
+    ref.read(preferenceRepositoryProvider).setThemeMode(mode);
   }
 }
 
-final themeModeProvider =
-    NotifierProvider<ThemeModeNotifier, ThemeMode>(
-      ThemeModeNotifier.new,
-    );
+final themeModeProvider = NotifierProvider<ThemeModeNotifier, ThemeMode>(
+  ThemeModeNotifier.new,
+);
 
 ============================================================
 FILE: lib\dashboard\controller\dashboard_controller.dart
@@ -10197,6 +10263,7 @@ FILE: lib\dashboard\registry\default_dashboard_widgets.dart
 
 import 'package:flutter/material.dart';
 
+import '../../features/academic/widgets/academic_dashboard_widget.dart';
 import '../../features/dashboard/components/recent_activity_widget.dart';
 import '../../features/documents/widgets/documents_dashboard_widget.dart';
 import '../../features/finance/widgets/finance_dashboard_widget.dart';
@@ -10242,10 +10309,23 @@ class DefaultDashboardWidgets {
 
     WidgetRegistry.register(
       DashboardWidgetModel(
+        id: 'academic',
+        title: 'Academic',
+        size: DashboardWidgetSize.medium,
+        order: 3,
+        builder: (_) => const Padding(
+          padding: EdgeInsets.all(4),
+          child: AcademicDashboardWidget(),
+        ),
+      ),
+    );
+
+    WidgetRegistry.register(
+      DashboardWidgetModel(
         id: 'documents',
         title: 'Documents',
         size: DashboardWidgetSize.medium,
-        order: 3,
+        order: 4,
         builder: (_) => const Padding(
           padding: EdgeInsets.all(4),
           child: DocumentsDashboardWidget(),
@@ -10258,7 +10338,7 @@ class DefaultDashboardWidgets {
         id: 'status',
         title: 'System Status',
         size: DashboardWidgetSize.medium,
-        order: 4,
+        order: 5,
         builder: (_) => const Card(
           child: Center(
             child: Text('System Ready'),
@@ -10272,7 +10352,7 @@ class DefaultDashboardWidgets {
         id: 'recent_activity',
         title: 'Recent Activity',
         size: DashboardWidgetSize.large,
-        order: 5,
+        order: 6,
         builder: (_) => const RecentActivityWidget(),
       ),
     );
@@ -10615,6 +10695,235 @@ class SearchService {
 }
 
 ============================================================
+FILE: lib\features\academic\components\academic_event_card.dart
+============================================================
+
+import 'package:flutter/material.dart';
+
+import '../../../core/database/app_database.dart';
+import '../../../core/theme/design_tokens/app_colors.dart';
+import '../../../core/theme/design_tokens/app_radius.dart';
+import '../../../core/theme/design_tokens/app_spacing.dart';
+
+class AcademicEventCard extends StatelessWidget {
+  const AcademicEventCard({
+    super.key,
+    required this.event,
+    required this.courseName,
+    required this.onToggleCompleted,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final AcademicEvent event;
+  final String? courseName;
+  final VoidCallback onToggleCompleted;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  IconData get _icon {
+    switch (event.type) {
+      case 'LECTURE':
+        return Icons.school_outlined;
+      case 'TUTORIAL':
+        return Icons.groups_outlined;
+      case 'LABORATORY':
+        return Icons.science_outlined;
+      case 'SEMINAR':
+        return Icons.forum_outlined;
+      case 'ASSIGNMENT':
+        return Icons.assignment_outlined;
+      case 'EXAM':
+        return Icons.edit_note_outlined;
+      case 'PRESENTATION':
+        return Icons.slideshow_outlined;
+      case 'STUDY_SESSION':
+        return Icons.menu_book_outlined;
+      default:
+        return Icons.event_outlined;
+    }
+  }
+
+  bool get _isOverdue =>
+      !event.completed && event.startTime.isBefore(DateTime.now());
+
+  String _formatDateTime(DateTime dt) {
+    return '${dt.day}/${dt.month}/${dt.year} '
+        '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    final color = event.completed
+        ? AppColors.success
+        : (_isOverdue ? AppColors.error : AppColors.primary);
+
+    return Card(
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: AppRadius.card,
+        side: BorderSide(color: theme.dividerColor),
+      ),
+      child: ListTile(
+        onTap: onEdit,
+        leading: IconButton(
+          tooltip: event.completed ? 'Mark incomplete' : 'Mark complete',
+          icon: Icon(
+            event.completed
+                ? Icons.check_circle
+                : Icons.radio_button_unchecked,
+            color: event.completed ? AppColors.success : null,
+          ),
+          onPressed: onToggleCompleted,
+        ),
+        title: Text(
+          event.title,
+          style: TextStyle(
+            decoration: event.completed ? TextDecoration.lineThrough : null,
+          ),
+        ),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(_icon, size: 14, color: color),
+                const SizedBox(width: 4),
+                Text(event.type.replaceAll('_', ' ')),
+                if (courseName != null) ...[
+                  const Text(' Â· '),
+                  Expanded(
+                    child: Text(courseName!, overflow: TextOverflow.ellipsis),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: AppSpacing.xxs),
+            Text(
+              _isOverdue
+                  ? 'Overdue Â· ${_formatDateTime(event.startTime)}'
+                  : _formatDateTime(event.startTime),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: _isOverdue ? AppColors.error : null,
+              ),
+            ),
+            if (event.location != null && event.location!.isNotEmpty)
+              Text(event.location!, style: theme.textTheme.bodySmall),
+          ],
+        ),
+        trailing: PopupMenuButton<String>(
+          onSelected: (value) {
+            switch (value) {
+              case 'edit':
+                onEdit();
+                break;
+              case 'delete':
+                onDelete();
+                break;
+            }
+          },
+          itemBuilder: (context) => const [
+            PopupMenuItem(
+              value: 'edit',
+              child: Row(
+                children: [
+                  Icon(Icons.edit_outlined),
+                  SizedBox(width: 12),
+                  Text('Edit'),
+                ],
+              ),
+            ),
+            PopupMenuItem(
+              value: 'delete',
+              child: Row(
+                children: [
+                  Icon(Icons.delete_outline),
+                  SizedBox(width: 12),
+                  Text('Delete'),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\academic\components\academic_event_list.dart
+============================================================
+
+import 'package:flutter/material.dart';
+
+import '../../../core/database/app_database.dart';
+import '../../../core/theme/design_tokens/app_spacing.dart';
+import 'academic_event_card.dart';
+
+class AcademicEventList extends StatelessWidget {
+  const AcademicEventList({
+    super.key,
+    required this.events,
+    required this.courseNameFor,
+    required this.onToggleCompleted,
+    required this.onEdit,
+    required this.onDelete,
+    this.emptyTitle = 'No events yet',
+    this.emptyMessage =
+        'Add your first academic event using the button above.',
+  });
+
+  final List<AcademicEvent> events;
+  final String? Function(String? courseId) courseNameFor;
+  final ValueChanged<AcademicEvent> onToggleCompleted;
+  final ValueChanged<AcademicEvent> onEdit;
+  final ValueChanged<AcademicEvent> onDelete;
+  final String emptyTitle;
+  final String emptyMessage;
+
+  @override
+  Widget build(BuildContext context) {
+    if (events.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.event_outlined, size: 72),
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              emptyTitle,
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.xxs),
+            Text(emptyMessage),
+          ],
+        ),
+      );
+    }
+
+    return ListView.separated(
+      itemCount: events.length,
+      separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
+      itemBuilder: (context, index) {
+        final event = events[index];
+        return AcademicEventCard(
+          event: event,
+          courseName: courseNameFor(event.courseId),
+          onToggleCompleted: () => onToggleCompleted(event),
+          onEdit: () => onEdit(event),
+          onDelete: () => onDelete(event),
+        );
+      },
+    );
+  }
+}
+
+============================================================
 FILE: lib\features\academic\components\course_card.dart
 ============================================================
 
@@ -10646,7 +10955,7 @@ class CourseCard extends StatelessWidget {
     final subtitleParts = <String>[
       if (course.code != null && course.code!.isNotEmpty) course.code!,
       if (course.period != null && course.period!.isNotEmpty) course.period!,
-      if (institutionName != null) institutionName!,
+      ?institutionName,
       if (course.instructor != null && course.instructor!.isNotEmpty)
         course.instructor!,
       if (course.credits != null)
@@ -10820,6 +11129,102 @@ class CourseList extends StatelessWidget {
 }
 
 ============================================================
+FILE: lib\features\academic\components\degree_progress_panel.dart
+============================================================
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/theme/design_tokens/app_colors.dart';
+import '../../../core/theme/design_tokens/app_radius.dart';
+import '../../../core/theme/design_tokens/app_spacing.dart';
+import '../../../shared/providers/academic_provider.dart';
+
+/// Simplified degree-progress view. See the doc-comment on
+/// [degreeProgressProvider] for why this shows ECTS totals and
+/// assignment/exam completion rather than a true requirement-group
+/// breakdown -- that model doesn't exist in this project yet.
+class DegreeProgressPanel extends ConsumerWidget {
+  const DegreeProgressPanel({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final stats = ref.watch(degreeProgressProvider);
+    final theme = Theme.of(context);
+
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Card(
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: AppRadius.card,
+              side: BorderSide(color: theme.dividerColor),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Credits', style: theme.textTheme.titleMedium),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    '${stats.totalCredits.toStringAsFixed(1)} ECTS',
+                    style: theme.textTheme.headlineMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.xxs),
+                  Text('across ${stats.totalCourses} course(s)'),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          Card(
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: AppRadius.card,
+              side: BorderSide(color: theme.dividerColor),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Assignments & Exams',
+                    style: theme.textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  if (stats.totalAssignmentsAndExams == 0)
+                    const Text('No assignments or exams scheduled yet.')
+                  else ...[
+                    LinearProgressIndicator(
+                      value: stats.completionRatio,
+                      minHeight: 8,
+                      backgroundColor:
+                          AppColors.primary.withValues(alpha: 0.12),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    Text(
+                      '${stats.completedAssignmentsAndExams} of '
+                      '${stats.totalAssignmentsAndExams} completed '
+                      '(${(stats.completionRatio * 100).toStringAsFixed(0)}%)',
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+============================================================
 FILE: lib\features\academic\components\institution_list.dart
 ============================================================
 
@@ -10948,9 +11353,10 @@ final academicControllerProvider = Provider<AcademicController>((ref) {
   return AcademicController(ref);
 });
 
-/// Academic OS Foundation controller. Coordinates Institution/Course
-/// writes and ActivityLog entries, mirroring the Task/Finance/Documents
-/// controllers already established in this project.
+/// Academic OS controller. Coordinates Institution/Course writes (Chat
+/// 06) and, as of Chat 07, AcademicEvent writes -- Timetable,
+/// Assignments/Exams, and completion toggles all funnel through here,
+/// mirroring the Task/Finance/Documents controllers already established.
 class AcademicController {
   AcademicController(this.ref);
 
@@ -11135,8 +11541,126 @@ class AcademicController {
     _refreshCourses();
   }
 
+  // ---------------- Academic Events ----------------
+
+  Future<void> createAcademicEvent({
+    required String title,
+    String? courseId,
+    String type = 'LECTURE',
+    required DateTime startTime,
+    DateTime? endTime,
+    String? location,
+  }) async {
+    final trimmed = title.trim();
+    if (trimmed.isEmpty) return;
+
+    final id = _uuid.v4();
+    final now = DateTime.now();
+
+    await ref.read(academicRepositoryProvider).insertAcademicEvent(
+          AcademicEventsCompanion.insert(
+            id: id,
+            courseId: Value(courseId),
+            title: trimmed,
+            type: Value(type),
+            startTime: startTime,
+            endTime: Value(endTime),
+            location: Value(_clean(location)),
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
+
+    await logActivity(
+      ref,
+      entityType: EntityTypes.academicEvent,
+      entityId: id,
+      action: ActivityActions.academicEventCreated,
+      message: "$type '$trimmed' scheduled",
+    );
+
+    _refreshEvents();
+  }
+
+  Future<void> updateAcademicEvent({
+    required AcademicEvent event,
+    required String title,
+    String? courseId,
+    required String type,
+    required DateTime startTime,
+    DateTime? endTime,
+    String? location,
+  }) async {
+    final trimmed = title.trim();
+    if (trimmed.isEmpty) return;
+
+    final updated = event.copyWith(
+      title: trimmed,
+      courseId: Value(courseId),
+      type: type,
+      startTime: startTime,
+      endTime: Value(endTime),
+      location: Value(_clean(location)),
+      updatedAt: DateTime.now(),
+    );
+
+    await ref.read(academicRepositoryProvider).updateAcademicEvent(updated);
+
+    await logActivity(
+      ref,
+      entityType: EntityTypes.academicEvent,
+      entityId: event.id,
+      action: ActivityActions.academicEventUpdated,
+      message: "$type '$trimmed' updated",
+    );
+
+    _refreshEvents();
+  }
+
+  Future<void> deleteAcademicEvent(AcademicEvent event) async {
+    await ref.read(academicRepositoryProvider).deleteAcademicEvent(event.id);
+
+    await logActivity(
+      ref,
+      entityType: EntityTypes.academicEvent,
+      entityId: event.id,
+      action: ActivityActions.academicEventDeleted,
+      message: "${event.type} '${event.title}' deleted",
+    );
+
+    _refreshEvents();
+  }
+
+  Future<void> toggleEventCompleted(AcademicEvent event) async {
+    final updated = event.copyWith(
+      completed: !event.completed,
+      updatedAt: DateTime.now(),
+    );
+
+    await ref.read(academicRepositoryProvider).updateAcademicEvent(updated);
+
+    await logActivity(
+      ref,
+      entityType: EntityTypes.academicEvent,
+      entityId: event.id,
+      action: updated.completed
+          ? ActivityActions.academicEventCompleted
+          : ActivityActions.academicEventReopened,
+      message: updated.completed
+          ? "${event.type} '${event.title}' completed"
+          : "${event.type} '${event.title}' reopened",
+    );
+
+    _refreshEvents();
+  }
+
   void _refreshCourses() {
     ref.invalidate(coursesProvider);
+    ref.invalidate(recentActivityProvider);
+  }
+
+  void _refreshEvents() {
+    ref.invalidate(academicEventsProvider);
     ref.invalidate(recentActivityProvider);
   }
 }
@@ -11151,23 +11675,44 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/theme/design_tokens/app_spacing.dart';
 import '../../../shared/providers/academic_provider.dart';
+import '../components/academic_event_list.dart';
 import '../components/course_list.dart';
+import '../components/degree_progress_panel.dart';
 import '../components/institution_list.dart';
 import '../controllers/academic_controller.dart';
+import '../widgets/academic_event_form_dialog.dart';
 import '../widgets/course_form_dialog.dart';
 import '../widgets/institution_form_dialog.dart';
 
-/// Academic OS Foundation page (Chat 06). Shows Institutions and
-/// Courses -- the core data model, shaped around LUT University's
-/// conventions (ECTS credits, Period 1-4, course-site link) while
-/// staying generic for any institution.
-///
-/// Timetable, assignments/exams, degree progress, and the Academic
-/// dashboard widget all arrive in Chat 07 (Academic OS Completion);
-/// AcademicEvents already exist at the data layer but nothing here
-/// reads them yet.
-class AcademicPage extends ConsumerWidget {
+/// Academic OS page. Chat 06 built Institutions/Courses (the "Courses"
+/// tab below). Chat 07 adds Timetable, Assignments & Exams, and a
+/// simplified Progress view -- all reading from AcademicEvents for the
+/// first time.
+class AcademicPage extends ConsumerStatefulWidget {
   const AcademicPage({super.key});
+
+  @override
+  ConsumerState<AcademicPage> createState() => _AcademicPageState();
+}
+
+class _AcademicPageState extends ConsumerState<AcademicPage>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabController;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 4, vsync: this);
+    _tabController.addListener(() {
+      if (!_tabController.indexIsChanging) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
 
   Future<void> _deleteInstitution(
     BuildContext context,
@@ -11241,96 +11786,561 @@ class AcademicPage extends ConsumerWidget {
     }
   }
 
+  Future<void> _deleteEvent(
+    BuildContext context,
+    WidgetRef ref,
+    AcademicEvent event,
+  ) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Delete Event'),
+          content: Text(
+            'Delete "${event.title}"?\n\nThis action cannot be undone.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Delete'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirm != true) return;
+
+    await ref.read(academicControllerProvider).deleteAcademicEvent(event);
+
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Event deleted')),
+      );
+    }
+  }
+
+  Widget? _primaryAction() {
+    switch (_tabController.index) {
+      case 0:
+        return FilledButton.icon(
+          onPressed: () => CourseFormDialog.show(context),
+          icon: const Icon(Icons.add),
+          label: const Text('Add Course'),
+        );
+      case 1:
+      case 2:
+        return FilledButton.icon(
+          onPressed: () => AcademicEventFormDialog.show(context),
+          icon: const Icon(Icons.add),
+          label: const Text('New Event'),
+        );
+      default:
+        return null;
+    }
+  }
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final institutionsAsync = ref.watch(institutionsProvider);
     final courses = ref.watch(filteredCoursesProvider);
     final selectedInstitutionId = ref.watch(selectedInstitutionProvider);
+    final allEvents = ref.watch(sortedAcademicEventsProvider);
+    final assignmentsAndExams = ref.watch(assignmentsAndExamsProvider);
+    final allCourses = ref.watch(coursesProvider).maybeWhen(
+          data: (value) => value,
+          orElse: () => const <Course>[],
+        );
+
+    String? courseNameFor(String? id) {
+      if (id == null) return null;
+      final match = allCourses.where((c) => c.id == id).toList();
+      return match.isEmpty ? null : match.first.name;
+    }
+
+    final action = _primaryAction();
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Academic'),
+        bottom: TabBar(
+          controller: _tabController,
+          tabs: const [
+            Tab(text: 'Courses'),
+            Tab(text: 'Timetable'),
+            Tab(text: 'Assignments & Exams'),
+            Tab(text: 'Progress'),
+          ],
+        ),
         actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 16),
-            child: FilledButton.icon(
-              onPressed: () => CourseFormDialog.show(context),
-              icon: const Icon(Icons.add),
-              label: const Text('Add Course'),
+          if (action != null)
+            Padding(
+              padding: const EdgeInsets.only(right: 16),
+              child: action,
             ),
-          ),
         ],
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final isWide = constraints.maxWidth >= 900;
+      body: TabBarView(
+        controller: _tabController,
+        children: [
+          // ---------------- Courses ----------------
+          Padding(
+            padding: const EdgeInsets.all(AppSpacing.lg),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final isWide = constraints.maxWidth >= 900;
 
-            final institutionPanel = institutionsAsync.when(
-              data: (institutions) => InstitutionList(
-                institutions: institutions,
-                selectedInstitutionId: selectedInstitutionId,
-                onSelect: (id) =>
-                    ref.read(selectedInstitutionProvider.notifier).select(id),
-                onRename: (institution) => InstitutionFormDialog.show(
-                  context,
-                  institution: institution,
-                ),
-                onDelete: (institution) =>
-                    _deleteInstitution(context, ref, institution),
-                onCreate: () => InstitutionFormDialog.show(context),
-              ),
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (error, _) => Center(child: Text(error.toString())),
-            );
+                final institutionPanel = institutionsAsync.when(
+                  data: (institutions) => InstitutionList(
+                    institutions: institutions,
+                    selectedInstitutionId: selectedInstitutionId,
+                    onSelect: (id) => ref
+                        .read(selectedInstitutionProvider.notifier)
+                        .select(id),
+                    onRename: (institution) => InstitutionFormDialog.show(
+                      context,
+                      institution: institution,
+                    ),
+                    onDelete: (institution) =>
+                        _deleteInstitution(context, ref, institution),
+                    onCreate: () => InstitutionFormDialog.show(context),
+                  ),
+                  loading: () =>
+                      const Center(child: CircularProgressIndicator()),
+                  error: (error, _) => Center(child: Text(error.toString())),
+                );
 
-            final coursesPanel = institutionsAsync.when(
-              data: (institutions) {
-                String? nameFor(String? id) {
-                  if (id == null) return null;
-                  final match =
-                      institutions.where((i) => i.id == id).toList();
-                  return match.isEmpty ? null : match.first.name;
-                }
-
-                return CourseList(
+                final coursesPanel = CourseList(
                   courses: courses,
-                  institutionNameFor: nameFor,
+                  institutionNameFor: (id) {
+                    if (id == null) return null;
+                    return institutionsAsync.maybeWhen(
+                      data: (institutions) {
+                        final match =
+                            institutions.where((i) => i.id == id).toList();
+                        return match.isEmpty ? null : match.first.name;
+                      },
+                      orElse: () => null,
+                    );
+                  },
                   onEdit: (course) =>
                       CourseFormDialog.show(context, course: course),
                   onDelete: (course) => _deleteCourse(context, ref, course),
                 );
+
+                if (!isWide) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      institutionPanel,
+                      const SizedBox(height: AppSpacing.lg),
+                      Expanded(child: coursesPanel),
+                    ],
+                  );
+                }
+
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 260,
+                      child: SingleChildScrollView(child: institutionPanel),
+                    ),
+                    const SizedBox(width: AppSpacing.lg),
+                    Expanded(child: coursesPanel),
+                  ],
+                );
               },
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (error, _) => Center(child: Text(error.toString())),
-            );
+            ),
+          ),
+          // ---------------- Timetable ----------------
+          Padding(
+            padding: const EdgeInsets.all(AppSpacing.lg),
+            child: AcademicEventList(
+              events: allEvents,
+              courseNameFor: courseNameFor,
+              emptyTitle: 'No academic events yet',
+              emptyMessage:
+                  'Add lectures, tutorials, assignments and exams using '
+                  'the button above.',
+              onToggleCompleted: (event) => ref
+                  .read(academicControllerProvider)
+                  .toggleEventCompleted(event),
+              onEdit: (event) =>
+                  AcademicEventFormDialog.show(context, event: event),
+              onDelete: (event) => _deleteEvent(context, ref, event),
+            ),
+          ),
+          // ---------------- Assignments & Exams ----------------
+          Padding(
+            padding: const EdgeInsets.all(AppSpacing.lg),
+            child: AcademicEventList(
+              events: assignmentsAndExams,
+              courseNameFor: courseNameFor,
+              emptyTitle: 'No assignments or exams yet',
+              emptyMessage:
+                  'Create an event with type Assignment or Exam to see it '
+                  'here.',
+              onToggleCompleted: (event) => ref
+                  .read(academicControllerProvider)
+                  .toggleEventCompleted(event),
+              onEdit: (event) =>
+                  AcademicEventFormDialog.show(context, event: event),
+              onDelete: (event) => _deleteEvent(context, ref, event),
+            ),
+          ),
+          // ---------------- Progress ----------------
+          const Padding(
+            padding: EdgeInsets.all(AppSpacing.lg),
+            child: DegreeProgressPanel(),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
-            if (!isWide) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  institutionPanel,
-                  const SizedBox(height: AppSpacing.lg),
-                  Expanded(child: coursesPanel),
-                ],
-              );
-            }
+============================================================
+FILE: lib\features\academic\widgets\academic_dashboard_widget.dart
+============================================================
 
-            return Row(
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../core/theme/design_tokens/app_colors.dart';
+import '../../../core/theme/design_tokens/app_spacing.dart';
+import '../../../shared/providers/academic_provider.dart';
+
+/// Dashboard OS never owns academic data (One Source of Truth) -- this
+/// widget only reads the same providers the Academic page uses.
+class AcademicDashboardWidget extends ConsumerWidget {
+  const AcademicDashboardWidget({super.key});
+
+  String _formatDateTime(DateTime dt) {
+    return '${dt.day}/${dt.month} ${dt.hour.toString().padLeft(2, '0')}:'
+        '${dt.minute.toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final upcoming = ref.watch(upcomingAcademicEventsProvider);
+    final assignmentsAndExams = ref.watch(assignmentsAndExamsProvider);
+
+    final outstandingDeadlines =
+        assignmentsAndExams.where((e) => !e.completed).length;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '$outstandingDeadlines',
+          style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+        ),
+        const SizedBox(height: AppSpacing.xxs),
+        const Text('Assignments & exams outstanding'),
+        const SizedBox(height: AppSpacing.md),
+        if (upcoming.isEmpty)
+          const Text('No upcoming academic events.')
+        else ...[
+          Row(
+            children: [
+              const Icon(
+                Icons.event_outlined,
+                size: 16,
+                color: AppColors.primary,
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  upcoming.first.title,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.xxs),
+          Text(
+            _formatDateTime(upcoming.first.startTime),
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+        const Spacer(),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            onPressed: () => context.go('/academic'),
+            child: const Text('Open Academic'),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\academic\widgets\academic_event_form_dialog.dart
+============================================================
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/database/app_database.dart';
+import '../../../shared/providers/academic_provider.dart';
+import '../controllers/academic_controller.dart';
+
+class AcademicEventFormDialog extends ConsumerStatefulWidget {
+  const AcademicEventFormDialog({super.key, this.event});
+
+  final AcademicEvent? event;
+
+  static Future<void> show(BuildContext context, {AcademicEvent? event}) {
+    return showDialog(
+      context: context,
+      builder: (_) => AcademicEventFormDialog(event: event),
+    );
+  }
+
+  @override
+  ConsumerState<AcademicEventFormDialog> createState() =>
+      _AcademicEventFormDialogState();
+}
+
+class _AcademicEventFormDialogState
+    extends ConsumerState<AcademicEventFormDialog> {
+  final _formKey = GlobalKey<FormState>();
+
+  late final TextEditingController _titleController;
+  late final TextEditingController _locationController;
+
+  String? _courseId;
+  String _type = 'LECTURE';
+  DateTime _startTime = DateTime.now();
+  DateTime? _endTime;
+  bool _saving = false;
+
+  bool get _isEditing => widget.event != null;
+
+  @override
+  void initState() {
+    super.initState();
+
+    final event = widget.event;
+
+    _titleController = TextEditingController(text: event?.title ?? '');
+    _locationController = TextEditingController(text: event?.location ?? '');
+
+    _courseId = event?.courseId;
+    _type = event?.type ?? 'LECTURE';
+    _startTime = event?.startTime ?? DateTime.now();
+    _endTime = event?.endTime;
+  }
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    _locationController.dispose();
+    super.dispose();
+  }
+
+  Future<DateTime?> _pickDateTime(DateTime initial) async {
+    final date = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
+    );
+
+    if (date == null) return null;
+    if (!mounted) return null;
+
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(initial),
+    );
+
+    if (time == null) return date;
+
+    return DateTime(date.year, date.month, date.day, time.hour, time.minute);
+  }
+
+  Future<void> _pickStart() async {
+    final picked = await _pickDateTime(_startTime);
+    if (picked != null) setState(() => _startTime = picked);
+  }
+
+  Future<void> _pickEnd() async {
+    final picked = await _pickDateTime(_endTime ?? _startTime);
+    if (picked != null) setState(() => _endTime = picked);
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+
+    setState(() => _saving = true);
+
+    final controller = ref.read(academicControllerProvider);
+
+    if (_isEditing) {
+      await controller.updateAcademicEvent(
+        event: widget.event!,
+        title: _titleController.text,
+        courseId: _courseId,
+        type: _type,
+        startTime: _startTime,
+        endTime: _endTime,
+        location: _locationController.text,
+      );
+    } else {
+      await controller.createAcademicEvent(
+        title: _titleController.text,
+        courseId: _courseId,
+        type: _type,
+        startTime: _startTime,
+        endTime: _endTime,
+        location: _locationController.text,
+      );
+    }
+
+    if (!mounted) return;
+    Navigator.pop(context);
+  }
+
+  String _formatDateTime(DateTime dt) {
+    return '${dt.day}/${dt.month}/${dt.year} '
+        '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final coursesAsync = ref.watch(coursesProvider);
+
+    return AlertDialog(
+      title: Text(_isEditing ? 'Edit Event' : 'New Academic Event'),
+      content: SizedBox(
+        width: 460,
+        child: Form(
+          key: _formKey,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SizedBox(
-                  width: 260,
-                  child: SingleChildScrollView(child: institutionPanel),
+                TextFormField(
+                  controller: _titleController,
+                  decoration: const InputDecoration(labelText: 'Title'),
+                  validator: (value) {
+                    if (value == null || value.trim().isEmpty) {
+                      return 'Enter a title';
+                    }
+                    return null;
+                  },
                 ),
-                const SizedBox(width: AppSpacing.lg),
-                Expanded(child: coursesPanel),
+                const SizedBox(height: 16),
+                DropdownButtonFormField<String>(
+                  initialValue: _type,
+                  decoration: const InputDecoration(labelText: 'Type'),
+                  items: academicEventTypes
+                      .map(
+                        (type) => DropdownMenuItem(
+                          value: type,
+                          child: Text(type.replaceAll('_', ' ')),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) {
+                    if (value != null) setState(() => _type = value);
+                  },
+                ),
+                const SizedBox(height: 16),
+                coursesAsync.when(
+                  data: (courses) {
+                    return DropdownButtonFormField<String?>(
+                      initialValue: _courseId,
+                      decoration: const InputDecoration(
+                        labelText: 'Course (optional)',
+                      ),
+                      items: [
+                        const DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text('None'),
+                        ),
+                        ...courses.map(
+                          (course) => DropdownMenuItem<String?>(
+                            value: course.id,
+                            child: Text(course.name),
+                          ),
+                        ),
+                      ],
+                      onChanged: (value) => setState(() => _courseId = value),
+                    );
+                  },
+                  loading: () => const LinearProgressIndicator(minHeight: 2),
+                  error: (_, _) => const Text('Unable to load courses.'),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: _saving ? null : _pickStart,
+                        icon: const Icon(Icons.schedule),
+                        label: Text(_formatDateTime(_startTime)),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: _saving ? null : _pickEnd,
+                        icon: const Icon(Icons.schedule_outlined),
+                        label: Text(
+                          _endTime == null
+                              ? 'Set end time (optional)'
+                              : _formatDateTime(_endTime!),
+                        ),
+                      ),
+                    ),
+                    if (_endTime != null)
+                      IconButton(
+                        onPressed: () => setState(() => _endTime = null),
+                        icon: const Icon(Icons.clear),
+                        tooltip: 'Clear end time',
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                TextFormField(
+                  controller: _locationController,
+                  decoration: const InputDecoration(
+                    labelText: 'Location (optional)',
+                  ),
+                ),
               ],
-            );
-          },
+            ),
+          ),
         ),
       ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _saving ? null : _save,
+          child: Text(_isEditing ? 'Update' : 'Create'),
+        ),
+      ],
     );
   }
 }
@@ -15329,39 +16339,273 @@ class _TransactionFormDialogState
 }
 
 ============================================================
-FILE: lib\features\settings\pages\settings_page.dart
+FILE: lib\features\settings\components\landing_page_selector.dart
 ============================================================
 
 import 'package:flutter/material.dart';
 
-class SettingsPage extends StatelessWidget {
-  const SettingsPage({super.key});
+import '../../dashboard/widgets/app_shell.dart';
+
+class LandingPageSelector extends StatelessWidget {
+  const LandingPageSelector({
+    super.key,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String value;
+  final ValueChanged<String> onChanged;
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
-      body: const _ComingSoon(
-        message: 'Settings & personalization land in Chat 9 of the roadmap.',
+    final validPaths = aureusNavItems.map((item) => item.path).toSet();
+    final selected = validPaths.contains(value) ? value : '/';
+
+    return DropdownButtonFormField<String>(
+      initialValue: selected,
+      decoration: const InputDecoration(labelText: 'Default landing page'),
+      items: aureusNavItems
+          .map(
+            (item) => DropdownMenuItem(
+              value: item.path,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(item.icon, size: 18),
+                  const SizedBox(width: 8),
+                  Text(item.label),
+                ],
+              ),
+            ),
+          )
+          .toList(),
+      onChanged: (path) {
+        if (path != null) onChanged(path);
+      },
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\settings\components\settings_section.dart
+============================================================
+
+import 'package:flutter/material.dart';
+
+import '../../../core/theme/design_tokens/app_radius.dart';
+import '../../../core/theme/design_tokens/app_spacing.dart';
+
+class SettingsSection extends StatelessWidget {
+  const SettingsSection({
+    super.key,
+    required this.title,
+    required this.children,
+    this.description,
+  });
+
+  final String title;
+  final String? description;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Card(
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: AppRadius.card,
+        side: BorderSide(color: theme.dividerColor),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: theme.textTheme.titleLarge),
+            if (description != null) ...[
+              const SizedBox(height: AppSpacing.xxs),
+              Text(
+                description!,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.outline,
+                ),
+              ),
+            ],
+            const SizedBox(height: AppSpacing.md),
+            ...children,
+          ],
+        ),
       ),
     );
   }
 }
 
-class _ComingSoon extends StatelessWidget {
-  const _ComingSoon({required this.message});
+============================================================
+FILE: lib\features\settings\components\theme_mode_selector.dart
+============================================================
 
-  final String message;
+import 'package:flutter/material.dart';
+
+class ThemeModeSelector extends StatelessWidget {
+  const ThemeModeSelector({
+    super.key,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final ThemeMode value;
+  final ValueChanged<ThemeMode> onChanged;
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Text(
-          message,
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.bodyLarge,
+    return SegmentedButton<ThemeMode>(
+      segments: const [
+        ButtonSegment(
+          value: ThemeMode.system,
+          label: Text('System'),
+          icon: Icon(Icons.brightness_auto_outlined),
+        ),
+        ButtonSegment(
+          value: ThemeMode.light,
+          label: Text('Light'),
+          icon: Icon(Icons.light_mode_outlined),
+        ),
+        ButtonSegment(
+          value: ThemeMode.dark,
+          label: Text('Dark'),
+          icon: Icon(Icons.dark_mode_outlined),
+        ),
+      ],
+      selected: {value},
+      onSelectionChanged: (selection) => onChanged(selection.first),
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\settings\components\toggle_setting_tile.dart
+============================================================
+
+import 'package:flutter/material.dart';
+
+import '../../../core/theme/design_tokens/app_spacing.dart';
+
+class ToggleSettingTile extends StatelessWidget {
+  const ToggleSettingTile({
+    super.key,
+    required this.title,
+    required this.value,
+    required this.onChanged,
+    this.subtitle,
+  });
+
+  final String title;
+  final String? subtitle;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
+      child: SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(title),
+        subtitle: subtitle != null ? Text(subtitle!) : null,
+        value: value,
+        onChanged: onChanged,
+      ),
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\settings\pages\settings_page.dart
+============================================================
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/theme/design_tokens/app_spacing.dart';
+import '../../../core/theme/theme/theme_provider.dart';
+import '../../../shared/providers/preference_provider.dart';
+import '../components/landing_page_selector.dart';
+import '../components/settings_section.dart';
+import '../components/theme_mode_selector.dart';
+import '../components/toggle_setting_tile.dart';
+
+class SettingsPage extends ConsumerWidget {
+  const SettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final themeMode = ref.watch(themeModeProvider);
+    final landingPage = ref.watch(defaultLandingPageProvider);
+    final reducedMotion = ref.watch(reducedMotionProvider);
+    final compactMode = ref.watch(compactModeProvider);
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Settings')),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SettingsSection(
+              title: 'Appearance',
+              description: 'Choose how Aureus looks on this device.',
+              children: [
+                ThemeModeSelector(
+                  value: themeMode,
+                  onChanged: (mode) =>
+                      ref.read(themeModeProvider.notifier).setThemeMode(mode),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.xl),
+            SettingsSection(
+              title: 'Navigation',
+              description:
+                  'Choose which page opens when Aureus starts. Takes '
+                  'effect the next time you open the app.',
+              children: [
+                LandingPageSelector(
+                  value: landingPage,
+                  onChanged: (path) => ref
+                      .read(defaultLandingPageProvider.notifier)
+                      .setDefaultLandingPage(path),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.xl),
+            SettingsSection(
+              title: 'Accessibility',
+              description:
+                  'These preferences are saved and restored every time '
+                  'you open Aureus.',
+              children: [
+                ToggleSettingTile(
+                  title: 'Reduced motion',
+                  subtitle: 'Turns off page transition animations.',
+                  value: reducedMotion,
+                  onChanged: (value) => ref
+                      .read(reducedMotionProvider.notifier)
+                      .setReducedMotion(value),
+                ),
+                ToggleSettingTile(
+                  title: 'Compact mode',
+                  subtitle:
+                      'Saved for a future update -- layouts do not use '
+                      'this setting yet.',
+                  value: compactMode,
+                  onChanged: (value) => ref
+                      .read(compactModeProvider.notifier)
+                      .setCompactMode(value),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );
@@ -16689,6 +17933,12 @@ class ActivityActions {
   static const String courseCreated = 'COURSE_CREATED';
   static const String courseUpdated = 'COURSE_UPDATED';
   static const String courseDeleted = 'COURSE_DELETED';
+
+  static const String academicEventCreated = 'ACADEMIC_EVENT_CREATED';
+  static const String academicEventUpdated = 'ACADEMIC_EVENT_UPDATED';
+  static const String academicEventDeleted = 'ACADEMIC_EVENT_DELETED';
+  static const String academicEventCompleted = 'ACADEMIC_EVENT_COMPLETED';
+  static const String academicEventReopened = 'ACADEMIC_EVENT_REOPENED';
 }
 
 ============================================================
@@ -16713,8 +17963,8 @@ final coursesProvider = FutureProvider<List<Course>>((ref) {
   return ref.watch(academicRepositoryProvider).getAllCourses();
 });
 
-/// Backend-only for now -- no UI reads this in Chat 06. Exists so
-/// Chat 07's timetable/dashboard widget has a provider ready to use.
+/// Chat 07: now consumed by the Timetable, Assignments & Exams, and
+/// Progress tabs, plus the Academic dashboard widget.
 final academicEventsProvider = FutureProvider<List<AcademicEvent>>((ref) {
   return ref.watch(academicRepositoryProvider).getAllAcademicEvents();
 });
@@ -16763,6 +18013,111 @@ const List<String> suggestedAcademicPeriods = [
   'Full Year',
   'Summer',
 ];
+
+// ---------------- Chat 07: Timetable / Assignments / Progress ----------------
+
+/// Supported Academic Event types (frozen spec's Academic Event Engine).
+/// Free-standing constant rather than a Drift enum column, per Rule 13.
+const List<String> academicEventTypes = [
+  'LECTURE',
+  'TUTORIAL',
+  'LABORATORY',
+  'SEMINAR',
+  'ASSIGNMENT',
+  'EXAM',
+  'PRESENTATION',
+  'STUDY_SESSION',
+  'OTHER',
+];
+
+/// All academic events sorted chronologically, derived synchronously
+/// from [academicEventsProvider]'s AsyncValue (see the note on
+/// [filteredCoursesProvider] for why this pattern avoids stale results
+/// right after a mutation).
+final sortedAcademicEventsProvider = Provider<List<AcademicEvent>>((ref) {
+  final all = ref.watch(academicEventsProvider).maybeWhen(
+        data: (value) => value,
+        orElse: () => const <AcademicEvent>[],
+      );
+
+  final sorted = [...all]..sort((a, b) => a.startTime.compareTo(b.startTime));
+  return sorted;
+});
+
+/// Events of type ASSIGNMENT or EXAM only -- feeds the "Assignments &
+/// Exams" tab and the Degree Progress completion ratio.
+final assignmentsAndExamsProvider = Provider<List<AcademicEvent>>((ref) {
+  return ref
+      .watch(sortedAcademicEventsProvider)
+      .where((e) => e.type == 'ASSIGNMENT' || e.type == 'EXAM')
+      .toList();
+});
+
+/// Upcoming (not completed, startTime in the future), soonest first.
+/// Feeds the Academic dashboard widget.
+final upcomingAcademicEventsProvider = Provider<List<AcademicEvent>>((ref) {
+  final now = DateTime.now();
+  return ref
+      .watch(sortedAcademicEventsProvider)
+      .where((e) => !e.completed && e.startTime.isAfter(now))
+      .toList();
+});
+
+class DegreeProgressStats {
+  const DegreeProgressStats({
+    required this.totalCourses,
+    required this.totalCredits,
+    required this.totalAssignmentsAndExams,
+    required this.completedAssignmentsAndExams,
+  });
+
+  final int totalCourses;
+  final double totalCredits;
+  final int totalAssignmentsAndExams;
+  final int completedAssignmentsAndExams;
+
+  double get completionRatio => totalAssignmentsAndExams == 0
+      ? 0
+      : completedAssignmentsAndExams / totalAssignmentsAndExams;
+
+  static const zero = DegreeProgressStats(
+    totalCourses: 0,
+    totalCredits: 0,
+    totalAssignmentsAndExams: 0,
+    completedAssignmentsAndExams: 0,
+  );
+}
+
+/// Simplified degree-progress proxy.
+///
+/// The frozen Academic OS spec's full Degree Progress Engine requires
+/// Degree/Requirement Group tables that do not exist in this project --
+/// only Institution/Course/AcademicEvent were built (Chat 06). Rather
+/// than invent a fake "requirement" model, this computes what's honestly
+/// derivable from existing data: total ECTS credits across all courses,
+/// and how many Assignment/Exam events are completed vs outstanding. A
+/// real Degree/Requirement Group model is future work, not this chat.
+final degreeProgressProvider = Provider<DegreeProgressStats>((ref) {
+  final courses = ref.watch(coursesProvider).maybeWhen(
+        data: (value) => value,
+        orElse: () => const <Course>[],
+      );
+
+  final assignmentsAndExams = ref.watch(assignmentsAndExamsProvider);
+
+  final totalCredits = courses.fold<double>(
+    0,
+    (sum, c) => sum + (c.credits ?? 0),
+  );
+
+  return DegreeProgressStats(
+    totalCourses: courses.length,
+    totalCredits: totalCredits,
+    totalAssignmentsAndExams: assignmentsAndExams.length,
+    completedAssignmentsAndExams:
+        assignmentsAndExams.where((e) => e.completed).length,
+  );
+});
 
 ============================================================
 FILE: lib\shared\providers\activity_provider.dart
@@ -17176,6 +18531,66 @@ final filteredDocumentsProvider = Provider<List<Attachment>>((ref) {
 
   return filtered;
 });
+
+============================================================
+FILE: lib\shared\providers\preference_provider.dart
+============================================================
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../repositories/preference_repository.dart';
+import 'category_provider.dart';
+
+final preferenceRepositoryProvider = Provider<PreferenceRepository>((ref) {
+  return PreferenceRepository(ref.watch(sharedPreferencesProvider));
+});
+
+/// Live-applied: see AureusTheme's pageTransitionsTheme swap in app.dart.
+class ReducedMotionNotifier extends Notifier<bool> {
+  @override
+  bool build() => ref.read(preferenceRepositoryProvider).getReducedMotion();
+
+  void setReducedMotion(bool value) {
+    state = value;
+    ref.read(preferenceRepositoryProvider).setReducedMotion(value);
+  }
+}
+
+final reducedMotionProvider =
+    NotifierProvider<ReducedMotionNotifier, bool>(ReducedMotionNotifier.new);
+
+/// Persisted only in this chat -- no consuming UI exists yet. See
+/// Master Plan Section 2 "Half-built".
+class CompactModeNotifier extends Notifier<bool> {
+  @override
+  bool build() => ref.read(preferenceRepositoryProvider).getCompactMode();
+
+  void setCompactMode(bool value) {
+    state = value;
+    ref.read(preferenceRepositoryProvider).setCompactMode(value);
+  }
+}
+
+final compactModeProvider =
+    NotifierProvider<CompactModeNotifier, bool>(CompactModeNotifier.new);
+
+/// Only read once, at GoRouter construction (see appRouterProvider) --
+/// changing this takes effect on next launch, not live.
+class DefaultLandingPageNotifier extends Notifier<String> {
+  @override
+  String build() =>
+      ref.read(preferenceRepositoryProvider).getDefaultLandingPage();
+
+  void setDefaultLandingPage(String path) {
+    state = path;
+    ref.read(preferenceRepositoryProvider).setDefaultLandingPage(path);
+  }
+}
+
+final defaultLandingPageProvider =
+    NotifierProvider<DefaultLandingPageNotifier, String>(
+  DefaultLandingPageNotifier.new,
+);
 
 ============================================================
 FILE: lib\shared\providers\shared_infra_provider.dart
@@ -17944,6 +19359,75 @@ class NoteRepository {
     await _database.update(_database.notes).replace(
           note.copyWith(deletedAt: Value(DateTime.now())),
         );
+  }
+}
+
+============================================================
+FILE: lib\shared\repositories\preference_repository.dart
+============================================================
+
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Lightweight, schema-free settings storage (Chat 09).
+///
+/// This intentionally does NOT add a Drift table, even though earlier
+/// roadmap notes said "Preference table." Same reasoning as
+/// CategoryRepository (Chat 02): there's no User entity in this project
+/// to key a relational Preference row against, and none of these values
+/// need relational querying. SharedPreferences gets it working today
+/// without a schema migration + build_runner step. See Master Plan
+/// Rule 22.
+class PreferenceRepository {
+  PreferenceRepository(this._prefs);
+
+  final SharedPreferences _prefs;
+
+  static const _themeModeKey = 'pref_theme_mode';
+  static const _landingPageKey = 'pref_landing_page';
+  static const _reducedMotionKey = 'pref_reduced_motion';
+  static const _compactModeKey = 'pref_compact_mode';
+
+  static const String defaultLandingPage = '/';
+
+  ThemeMode getThemeMode() {
+    switch (_prefs.getString(_themeModeKey)) {
+      case 'light':
+        return ThemeMode.light;
+      case 'dark':
+        return ThemeMode.dark;
+      default:
+        return ThemeMode.system;
+    }
+  }
+
+  Future<void> setThemeMode(ThemeMode mode) async {
+    final value = switch (mode) {
+      ThemeMode.light => 'light',
+      ThemeMode.dark => 'dark',
+      ThemeMode.system => 'system',
+    };
+    await _prefs.setString(_themeModeKey, value);
+  }
+
+  String getDefaultLandingPage() {
+    return _prefs.getString(_landingPageKey) ?? defaultLandingPage;
+  }
+
+  Future<void> setDefaultLandingPage(String path) async {
+    await _prefs.setString(_landingPageKey, path);
+  }
+
+  bool getReducedMotion() => _prefs.getBool(_reducedMotionKey) ?? false;
+
+  Future<void> setReducedMotion(bool value) async {
+    await _prefs.setBool(_reducedMotionKey, value);
+  }
+
+  bool getCompactMode() => _prefs.getBool(_compactModeKey) ?? false;
+
+  Future<void> setCompactMode(bool value) async {
+    await _prefs.setBool(_compactModeKey, value);
   }
 }
 
