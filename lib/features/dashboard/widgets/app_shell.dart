@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/theme/design_tokens/app_colors.dart';
 import 'app_sidebar.dart';
 
 class NavItem {
@@ -57,11 +58,7 @@ const List<NavItem> aureusNavItems = [
 ];
 
 class AppShell extends StatelessWidget {
-  const AppShell({
-    super.key,
-    required this.location,
-    required this.child,
-  });
+  const AppShell({super.key, required this.location, required this.child});
 
   final String location;
   final Widget child;
@@ -72,18 +69,26 @@ class AppShell extends StatelessWidget {
       (item) => item.path == location,
     );
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     return Scaffold(
       body: Row(
         children: [
           AppSidebar(
             selectedIndex: selectedIndex < 0 ? 0 : selectedIndex,
             items: aureusNavItems,
-            onSelected: (index) {
-              context.go(aureusNavItems[index].path);
-            },
+            onSelected: (index) => context.go(aureusNavItems[index].path),
           ),
           const VerticalDivider(width: 1),
-          Expanded(child: child),
+          // Chat 10: page content now sits at Level 1 (pageDark/pageLight),
+          // visually distinct from the Level 0 shell background behind the
+          // sidebar and the Level 2 cards inside it.
+          Expanded(
+            child: Container(
+              color: isDark ? AppColors.pageDark : AppColors.pageLight,
+              child: child,
+            ),
+          ),
         ],
       ),
     );

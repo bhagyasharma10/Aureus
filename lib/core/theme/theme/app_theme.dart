@@ -1,17 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../design_tokens/app_colors.dart';
+import '../design_tokens/app_radius.dart';
 import '../design_tokens/app_typography.dart';
 
-/// Page transition builder used when Reduced Motion is enabled
-/// (Settings, Chat 09). Renders the destination immediately with no
-/// slide/fade rather than trying to retrofit every individual
-/// animation in the app -- go_router page transitions are the one
-/// motion effect common to every screen, so this is the honest,
-/// meaningfully-wired slice of "respect reduced motion" for this
-/// chat. Per-widget animations (hover, dialog open/close, etc.) are
-/// not yet audited against this preference -- see Master Plan
-/// Section 2.
 class _InstantPageTransitionsBuilder extends PageTransitionsBuilder {
   const _InstantPageTransitionsBuilder();
 
@@ -69,6 +61,11 @@ final class AureusTheme {
           side: const BorderSide(color: AppColors.outline, width: 1),
         ),
       ),
+      // Chat 10: dialogs now sit at Level 3, distinct from Level 2 cards.
+      dialogTheme: DialogThemeData(
+        backgroundColor: AppColors.surfaceVariantLight,
+        shape: RoundedRectangleBorder(borderRadius: AppRadius.dialog),
+      ),
     );
   }
 
@@ -100,6 +97,10 @@ final class AureusTheme {
           borderRadius: BorderRadius.circular(16),
           side: const BorderSide(color: AppColors.outlineDark, width: 1),
         ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: AppColors.surfaceVariantDark,
+        shape: RoundedRectangleBorder(borderRadius: AppRadius.dialog),
       ),
     );
   }

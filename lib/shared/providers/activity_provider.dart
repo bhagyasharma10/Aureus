@@ -6,8 +6,7 @@ import '../../core/database/database_provider.dart';
 import '../repositories/activity_log_repository.dart';
 import '../repositories/reminder_repository.dart';
 
-final activityLogRepositoryProvider =
-    Provider<ActivityLogRepository>((ref) {
+final activityLogRepositoryProvider = Provider<ActivityLogRepository>((ref) {
   return ActivityLogRepository(ref.watch(databaseProvider));
 });
 
@@ -17,10 +16,6 @@ final reminderRepositoryProvider = Provider<ReminderRepository>((ref) {
 
 const _uuid = Uuid();
 
-/// Convenience so every feature controller writes an ActivityLog entry
-/// the same way, instead of each one generating its own UUID and
-/// repeating the same repository call shape. Task and Finance
-/// controllers both call this after every create/update/delete.
 Future<void> logActivity(
   Ref ref, {
   required String entityType,
@@ -39,10 +34,7 @@ Future<void> logActivity(
       );
 }
 
-/// Most recent activity across every module, newest first. Consumed
-/// directly by the Dashboard's Recent Activity widget — nothing else
-/// should query ActivityLogs independently (One Source of Truth).
-final recentActivityProvider =
-    FutureProvider<List<ActivityLog>>((ref) async {
-  return ref.watch(activityLogRepositoryProvider).getRecent(limit: 10);
+/// Chat 10: capped at 20 (was 10) per user request, still newest-first.
+final recentActivityProvider = FutureProvider<List<ActivityLog>>((ref) async {
+  return ref.watch(activityLogRepositoryProvider).getRecent(limit: 20);
 });

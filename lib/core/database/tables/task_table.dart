@@ -17,6 +17,9 @@ class Tasks extends Table {
 
   DateTimeColumn get createdAt => dateTime()();
 
+  /// Soft delete (Chat 10). Null = active. Rule 4.
+  DateTimeColumn get deletedAt => dateTime().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }

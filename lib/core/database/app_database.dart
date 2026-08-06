@@ -42,7 +42,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -69,6 +69,11 @@ class AppDatabase extends _$AppDatabase {
             await m.createTable(courses);
             await m.createTable(academicEvents);
           }
+          if (from < 6) {
+            // Chat 10: Task/Account soft delete.
+            await m.addColumn(tasks, tasks.deletedAt);
+            await m.addColumn(accounts, accounts.deletedAt);
+          }
         },
       );
 }
@@ -76,14 +81,7 @@ class AppDatabase extends _$AppDatabase {
 LazyDatabase _openConnection() {
   return LazyDatabase(() async {
     final directory = await getApplicationDocumentsDirectory();
-
-    final file = File(
-      p.join(
-        directory.path,
-        'aureus.sqlite',
-      ),
-    );
-
+    final file = File(p.join(directory.path, 'aureus.sqlite'));
     return NativeDatabase(file);
   });
 }

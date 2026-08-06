@@ -7,10 +7,6 @@ import '../../../core/theme/design_tokens/app_spacing.dart';
 import '../../../shared/constants/activity_constants.dart';
 import '../../../shared/providers/activity_provider.dart';
 
-/// Reads the shared ActivityLog directly. Per the Dashboard OS spec,
-/// this is the only place Recent Activity is rendered, and it never
-/// duplicates data — every row is a real, persisted ActivityLog record
-/// written by a feature controller (Task/Finance today).
 class RecentActivityWidget extends ConsumerWidget {
   const RecentActivityWidget({super.key});
 
@@ -24,12 +20,15 @@ class RecentActivityWidget extends ConsumerWidget {
           return const _EmptyState();
         }
 
+        // Chat 10 fix: this widget lives inside an Expanded cell in
+        // WidgetShell, which gives it a real bounded height. The old
+        // shrinkWrap:true + NeverScrollableScrollPhysics combination
+        // made that bounded space non-scrollable, so anything past the
+        // visible cut-off was simply unreachable. A normal ListView
+        // inside that bounded box scrolls correctly.
         return ListView.separated(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
           itemCount: items.length,
-          separatorBuilder: (_, _) =>
-              const SizedBox(height: AppSpacing.xs),
+          separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.xs),
           itemBuilder: (context, index) => _ActivityRow(entry: items[index]),
         );
       },
@@ -91,12 +90,10 @@ class _ActivityRow extends StatelessWidget {
 
   String get _relativeTime {
     final diff = DateTime.now().difference(entry.createdAt);
-
     if (diff.inMinutes < 1) return 'Just now';
     if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
     if (diff.inHours < 24) return '${diff.inHours}h ago';
     if (diff.inDays < 7) return '${diff.inDays}d ago';
-
     final date = entry.createdAt;
     return '${date.day}/${date.month}/${date.year}';
   }

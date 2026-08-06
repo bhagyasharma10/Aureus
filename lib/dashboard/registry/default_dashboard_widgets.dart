@@ -14,7 +14,6 @@ class DefaultDashboardWidgets {
 
   static void initialize() {
     if (_initialized) return;
-
     _initialized = true;
 
     WidgetRegistry.register(
@@ -24,9 +23,7 @@ class DefaultDashboardWidgets {
         size: DashboardWidgetSize.large,
         order: 1,
         builder: (_) => const Card(
-          child: Center(
-            child: Text('Welcome to Aureus'),
-          ),
+          child: Center(child: Text('Welcome to Aureus')),
         ),
       ),
     );
@@ -70,26 +67,15 @@ class DefaultDashboardWidgets {
       ),
     );
 
-    WidgetRegistry.register(
-      DashboardWidgetModel(
-        id: 'status',
-        title: 'System Status',
-        size: DashboardWidgetSize.medium,
-        order: 5,
-        builder: (_) => const Card(
-          child: Center(
-            child: Text('System Ready'),
-          ),
-        ),
-      ),
-    );
+    // 'System Status' placeholder removed (Chat 10) -- it was a Chat 1
+    // registry smoke-test that was never meant to ship.
 
     WidgetRegistry.register(
       DashboardWidgetModel(
         id: 'recent_activity',
         title: 'Recent Activity',
         size: DashboardWidgetSize.large,
-        order: 6,
+        order: 5,
         builder: (_) => const RecentActivityWidget(),
       ),
     );

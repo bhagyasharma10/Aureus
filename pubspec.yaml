@@ -52,6 +52,7 @@ dev_dependencies:
     sdk: flutter
 
   flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.4
 
   # Code Generation
   build_runner: any
@@ -67,3 +68,10 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/icons/app_icon.png"
+  adaptive_icon_background: "#0E3B2E"
+  adaptive_icon_foreground: "assets/icons/app_icon.png"
