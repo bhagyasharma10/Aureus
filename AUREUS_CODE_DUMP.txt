@@ -142,7 +142,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -169,6 +169,11 @@ class AppDatabase extends _$AppDatabase {
             await m.createTable(courses);
             await m.createTable(academicEvents);
           }
+          if (from < 6) {
+            // Chat 10: Task/Account soft delete.
+            await m.addColumn(tasks, tasks.deletedAt);
+            await m.addColumn(accounts, accounts.deletedAt);
+          }
         },
       );
 }
@@ -176,14 +181,7 @@ class AppDatabase extends _$AppDatabase {
 LazyDatabase _openConnection() {
   return LazyDatabase(() async {
     final directory = await getApplicationDocumentsDirectory();
-
-    final file = File(
-      p.join(
-        directory.path,
-        'aureus.sqlite',
-      ),
-    );
-
+    final file = File(p.join(directory.path, 'aureus.sqlite'));
     return NativeDatabase(file);
   });
 }
@@ -280,6 +278,17 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, Task> {
     type: DriftSqlType.dateTime,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _deletedAtMeta = const VerificationMeta(
+    'deletedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> deletedAt = GeneratedColumn<DateTime>(
+    'deleted_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -289,6 +298,7 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, Task> {
     category,
     dueDate,
     createdAt,
+    deletedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -350,6 +360,12 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, Task> {
     } else if (isInserting) {
       context.missing(_createdAtMeta);
     }
+    if (data.containsKey('deleted_at')) {
+      context.handle(
+        _deletedAtMeta,
+        deletedAt.isAcceptableOrUnknown(data['deleted_at']!, _deletedAtMeta),
+      );
+    }
     return context;
   }
 
@@ -387,6 +403,10 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, Task> {
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
       )!,
+      deletedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}deleted_at'],
+      ),
     );
   }
 
@@ -404,6 +424,9 @@ class Task extends DataClass implements Insertable<Task> {
   final String category;
   final DateTime? dueDate;
   final DateTime createdAt;
+
+  /// Soft delete (Chat 10). Null = active. Rule 4.
+  final DateTime? deletedAt;
   const Task({
     required this.id,
     required this.title,
@@ -412,6 +435,7 @@ class Task extends DataClass implements Insertable<Task> {
     required this.category,
     this.dueDate,
     required this.createdAt,
+    this.deletedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -427,6 +451,9 @@ class Task extends DataClass implements Insertable<Task> {
       map['due_date'] = Variable<DateTime>(dueDate);
     }
     map['created_at'] = Variable<DateTime>(createdAt);
+    if (!nullToAbsent || deletedAt != null) {
+      map['deleted_at'] = Variable<DateTime>(deletedAt);
+    }
     return map;
   }
 
@@ -443,6 +470,9 @@ class Task extends DataClass implements Insertable<Task> {
           ? const Value.absent()
           : Value(dueDate),
       createdAt: Value(createdAt),
+      deletedAt: deletedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(deletedAt),
     );
   }
 
@@ -459,6 +489,7 @@ class Task extends DataClass implements Insertable<Task> {
       category: serializer.fromJson<String>(json['category']),
       dueDate: serializer.fromJson<DateTime?>(json['dueDate']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      deletedAt: serializer.fromJson<DateTime?>(json['deletedAt']),
     );
   }
   @override
@@ -472,6 +503,7 @@ class Task extends DataClass implements Insertable<Task> {
       'category': serializer.toJson<String>(category),
       'dueDate': serializer.toJson<DateTime?>(dueDate),
       'createdAt': serializer.toJson<DateTime>(createdAt),
+      'deletedAt': serializer.toJson<DateTime?>(deletedAt),
     };
   }
 
@@ -483,6 +515,7 @@ class Task extends DataClass implements Insertable<Task> {
     String? category,
     Value<DateTime?> dueDate = const Value.absent(),
     DateTime? createdAt,
+    Value<DateTime?> deletedAt = const Value.absent(),
   }) => Task(
     id: id ?? this.id,
     title: title ?? this.title,
@@ -491,6 +524,7 @@ class Task extends DataClass implements Insertable<Task> {
     category: category ?? this.category,
     dueDate: dueDate.present ? dueDate.value : this.dueDate,
     createdAt: createdAt ?? this.createdAt,
+    deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
   );
   Task copyWithCompanion(TasksCompanion data) {
     return Task(
@@ -503,6 +537,7 @@ class Task extends DataClass implements Insertable<Task> {
       category: data.category.present ? data.category.value : this.category,
       dueDate: data.dueDate.present ? data.dueDate.value : this.dueDate,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
     );
   }
 
@@ -515,7 +550,8 @@ class Task extends DataClass implements Insertable<Task> {
           ..write('completed: $completed, ')
           ..write('category: $category, ')
           ..write('dueDate: $dueDate, ')
-          ..write('createdAt: $createdAt')
+          ..write('createdAt: $createdAt, ')
+          ..write('deletedAt: $deletedAt')
           ..write(')'))
         .toString();
   }
@@ -529,6 +565,7 @@ class Task extends DataClass implements Insertable<Task> {
     category,
     dueDate,
     createdAt,
+    deletedAt,
   );
   @override
   bool operator ==(Object other) =>
@@ -540,7 +577,8 @@ class Task extends DataClass implements Insertable<Task> {
           other.completed == this.completed &&
           other.category == this.category &&
           other.dueDate == this.dueDate &&
-          other.createdAt == this.createdAt);
+          other.createdAt == this.createdAt &&
+          other.deletedAt == this.deletedAt);
 }
 
 class TasksCompanion extends UpdateCompanion<Task> {
@@ -551,6 +589,7 @@ class TasksCompanion extends UpdateCompanion<Task> {
   final Value<String> category;
   final Value<DateTime?> dueDate;
   final Value<DateTime> createdAt;
+  final Value<DateTime?> deletedAt;
   final Value<int> rowid;
   const TasksCompanion({
     this.id = const Value.absent(),
@@ -560,6 +599,7 @@ class TasksCompanion extends UpdateCompanion<Task> {
     this.category = const Value.absent(),
     this.dueDate = const Value.absent(),
     this.createdAt = const Value.absent(),
+    this.deletedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   TasksCompanion.insert({
@@ -570,6 +610,7 @@ class TasksCompanion extends UpdateCompanion<Task> {
     this.category = const Value.absent(),
     this.dueDate = const Value.absent(),
     required DateTime createdAt,
+    this.deletedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        title = Value(title),
@@ -582,6 +623,7 @@ class TasksCompanion extends UpdateCompanion<Task> {
     Expression<String>? category,
     Expression<DateTime>? dueDate,
     Expression<DateTime>? createdAt,
+    Expression<DateTime>? deletedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -592,6 +634,7 @@ class TasksCompanion extends UpdateCompanion<Task> {
       if (category != null) 'category': category,
       if (dueDate != null) 'due_date': dueDate,
       if (createdAt != null) 'created_at': createdAt,
+      if (deletedAt != null) 'deleted_at': deletedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -604,6 +647,7 @@ class TasksCompanion extends UpdateCompanion<Task> {
     Value<String>? category,
     Value<DateTime?>? dueDate,
     Value<DateTime>? createdAt,
+    Value<DateTime?>? deletedAt,
     Value<int>? rowid,
   }) {
     return TasksCompanion(
@@ -614,6 +658,7 @@ class TasksCompanion extends UpdateCompanion<Task> {
       category: category ?? this.category,
       dueDate: dueDate ?? this.dueDate,
       createdAt: createdAt ?? this.createdAt,
+      deletedAt: deletedAt ?? this.deletedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -642,6 +687,9 @@ class TasksCompanion extends UpdateCompanion<Task> {
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
+    if (deletedAt.present) {
+      map['deleted_at'] = Variable<DateTime>(deletedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -658,6 +706,7 @@ class TasksCompanion extends UpdateCompanion<Task> {
           ..write('category: $category, ')
           ..write('dueDate: $dueDate, ')
           ..write('createdAt: $createdAt, ')
+          ..write('deletedAt: $deletedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -709,7 +758,7 @@ class $AccountsTable extends Accounts with TableInfo<$AccountsTable, Account> {
     false,
     type: DriftSqlType.string,
     requiredDuringInsert: false,
-    defaultValue: const Constant('INR'),
+    defaultValue: const Constant('EUR'),
   );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
@@ -722,6 +771,17 @@ class $AccountsTable extends Accounts with TableInfo<$AccountsTable, Account> {
     type: DriftSqlType.dateTime,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _deletedAtMeta = const VerificationMeta(
+    'deletedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> deletedAt = GeneratedColumn<DateTime>(
+    'deleted_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -729,6 +789,7 @@ class $AccountsTable extends Accounts with TableInfo<$AccountsTable, Account> {
     balance,
     currency,
     createdAt,
+    deletedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -775,6 +836,12 @@ class $AccountsTable extends Accounts with TableInfo<$AccountsTable, Account> {
     } else if (isInserting) {
       context.missing(_createdAtMeta);
     }
+    if (data.containsKey('deleted_at')) {
+      context.handle(
+        _deletedAtMeta,
+        deletedAt.isAcceptableOrUnknown(data['deleted_at']!, _deletedAtMeta),
+      );
+    }
     return context;
   }
 
@@ -804,6 +871,10 @@ class $AccountsTable extends Accounts with TableInfo<$AccountsTable, Account> {
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
       )!,
+      deletedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}deleted_at'],
+      ),
     );
   }
 
@@ -819,12 +890,16 @@ class Account extends DataClass implements Insertable<Account> {
   final double balance;
   final String currency;
   final DateTime createdAt;
+
+  /// Soft delete (Chat 10). Null = active. Rule 4.
+  final DateTime? deletedAt;
   const Account({
     required this.id,
     required this.name,
     required this.balance,
     required this.currency,
     required this.createdAt,
+    this.deletedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -834,6 +909,9 @@ class Account extends DataClass implements Insertable<Account> {
     map['balance'] = Variable<double>(balance);
     map['currency'] = Variable<String>(currency);
     map['created_at'] = Variable<DateTime>(createdAt);
+    if (!nullToAbsent || deletedAt != null) {
+      map['deleted_at'] = Variable<DateTime>(deletedAt);
+    }
     return map;
   }
 
@@ -844,6 +922,9 @@ class Account extends DataClass implements Insertable<Account> {
       balance: Value(balance),
       currency: Value(currency),
       createdAt: Value(createdAt),
+      deletedAt: deletedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(deletedAt),
     );
   }
 
@@ -858,6 +939,7 @@ class Account extends DataClass implements Insertable<Account> {
       balance: serializer.fromJson<double>(json['balance']),
       currency: serializer.fromJson<String>(json['currency']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      deletedAt: serializer.fromJson<DateTime?>(json['deletedAt']),
     );
   }
   @override
@@ -869,6 +951,7 @@ class Account extends DataClass implements Insertable<Account> {
       'balance': serializer.toJson<double>(balance),
       'currency': serializer.toJson<String>(currency),
       'createdAt': serializer.toJson<DateTime>(createdAt),
+      'deletedAt': serializer.toJson<DateTime?>(deletedAt),
     };
   }
 
@@ -878,12 +961,14 @@ class Account extends DataClass implements Insertable<Account> {
     double? balance,
     String? currency,
     DateTime? createdAt,
+    Value<DateTime?> deletedAt = const Value.absent(),
   }) => Account(
     id: id ?? this.id,
     name: name ?? this.name,
     balance: balance ?? this.balance,
     currency: currency ?? this.currency,
     createdAt: createdAt ?? this.createdAt,
+    deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
   );
   Account copyWithCompanion(AccountsCompanion data) {
     return Account(
@@ -892,6 +977,7 @@ class Account extends DataClass implements Insertable<Account> {
       balance: data.balance.present ? data.balance.value : this.balance,
       currency: data.currency.present ? data.currency.value : this.currency,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
     );
   }
 
@@ -902,13 +988,15 @@ class Account extends DataClass implements Insertable<Account> {
           ..write('name: $name, ')
           ..write('balance: $balance, ')
           ..write('currency: $currency, ')
-          ..write('createdAt: $createdAt')
+          ..write('createdAt: $createdAt, ')
+          ..write('deletedAt: $deletedAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, name, balance, currency, createdAt);
+  int get hashCode =>
+      Object.hash(id, name, balance, currency, createdAt, deletedAt);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -917,7 +1005,8 @@ class Account extends DataClass implements Insertable<Account> {
           other.name == this.name &&
           other.balance == this.balance &&
           other.currency == this.currency &&
-          other.createdAt == this.createdAt);
+          other.createdAt == this.createdAt &&
+          other.deletedAt == this.deletedAt);
 }
 
 class AccountsCompanion extends UpdateCompanion<Account> {
@@ -926,6 +1015,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
   final Value<double> balance;
   final Value<String> currency;
   final Value<DateTime> createdAt;
+  final Value<DateTime?> deletedAt;
   final Value<int> rowid;
   const AccountsCompanion({
     this.id = const Value.absent(),
@@ -933,6 +1023,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
     this.balance = const Value.absent(),
     this.currency = const Value.absent(),
     this.createdAt = const Value.absent(),
+    this.deletedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   AccountsCompanion.insert({
@@ -941,6 +1032,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
     this.balance = const Value.absent(),
     this.currency = const Value.absent(),
     required DateTime createdAt,
+    this.deletedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        name = Value(name),
@@ -951,6 +1043,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
     Expression<double>? balance,
     Expression<String>? currency,
     Expression<DateTime>? createdAt,
+    Expression<DateTime>? deletedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -959,6 +1052,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
       if (balance != null) 'balance': balance,
       if (currency != null) 'currency': currency,
       if (createdAt != null) 'created_at': createdAt,
+      if (deletedAt != null) 'deleted_at': deletedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -969,6 +1063,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
     Value<double>? balance,
     Value<String>? currency,
     Value<DateTime>? createdAt,
+    Value<DateTime?>? deletedAt,
     Value<int>? rowid,
   }) {
     return AccountsCompanion(
@@ -977,6 +1072,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
       balance: balance ?? this.balance,
       currency: currency ?? this.currency,
       createdAt: createdAt ?? this.createdAt,
+      deletedAt: deletedAt ?? this.deletedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -999,6 +1095,9 @@ class AccountsCompanion extends UpdateCompanion<Account> {
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
+    if (deletedAt.present) {
+      map['deleted_at'] = Variable<DateTime>(deletedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1013,6 +1112,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
           ..write('balance: $balance, ')
           ..write('currency: $currency, ')
           ..write('createdAt: $createdAt, ')
+          ..write('deletedAt: $deletedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -6157,6 +6257,7 @@ typedef $$TasksTableCreateCompanionBuilder =
       Value<String> category,
       Value<DateTime?> dueDate,
       required DateTime createdAt,
+      Value<DateTime?> deletedAt,
       Value<int> rowid,
     });
 typedef $$TasksTableUpdateCompanionBuilder =
@@ -6168,6 +6269,7 @@ typedef $$TasksTableUpdateCompanionBuilder =
       Value<String> category,
       Value<DateTime?> dueDate,
       Value<DateTime> createdAt,
+      Value<DateTime?> deletedAt,
       Value<int> rowid,
     });
 
@@ -6211,6 +6313,11 @@ class $$TasksTableFilterComposer extends Composer<_$AppDatabase, $TasksTable> {
 
   ColumnFilters<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -6258,6 +6365,11 @@ class $$TasksTableOrderingComposer
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<DateTime> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$TasksTableAnnotationComposer
@@ -6291,6 +6403,9 @@ class $$TasksTableAnnotationComposer
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get deletedAt =>
+      $composableBuilder(column: $table.deletedAt, builder: (column) => column);
 }
 
 class $$TasksTableTableManager
@@ -6328,6 +6443,7 @@ class $$TasksTableTableManager
                 Value<String> category = const Value.absent(),
                 Value<DateTime?> dueDate = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime?> deletedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => TasksCompanion(
                 id: id,
@@ -6337,6 +6453,7 @@ class $$TasksTableTableManager
                 category: category,
                 dueDate: dueDate,
                 createdAt: createdAt,
+                deletedAt: deletedAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -6348,6 +6465,7 @@ class $$TasksTableTableManager
                 Value<String> category = const Value.absent(),
                 Value<DateTime?> dueDate = const Value.absent(),
                 required DateTime createdAt,
+                Value<DateTime?> deletedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => TasksCompanion.insert(
                 id: id,
@@ -6357,6 +6475,7 @@ class $$TasksTableTableManager
                 category: category,
                 dueDate: dueDate,
                 createdAt: createdAt,
+                deletedAt: deletedAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -6388,6 +6507,7 @@ typedef $$AccountsTableCreateCompanionBuilder =
       Value<double> balance,
       Value<String> currency,
       required DateTime createdAt,
+      Value<DateTime?> deletedAt,
       Value<int> rowid,
     });
 typedef $$AccountsTableUpdateCompanionBuilder =
@@ -6397,6 +6517,7 @@ typedef $$AccountsTableUpdateCompanionBuilder =
       Value<double> balance,
       Value<String> currency,
       Value<DateTime> createdAt,
+      Value<DateTime?> deletedAt,
       Value<int> rowid,
     });
 
@@ -6431,6 +6552,11 @@ class $$AccountsTableFilterComposer
 
   ColumnFilters<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -6468,6 +6594,11 @@ class $$AccountsTableOrderingComposer
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<DateTime> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$AccountsTableAnnotationComposer
@@ -6493,6 +6624,9 @@ class $$AccountsTableAnnotationComposer
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get deletedAt =>
+      $composableBuilder(column: $table.deletedAt, builder: (column) => column);
 }
 
 class $$AccountsTableTableManager
@@ -6528,6 +6662,7 @@ class $$AccountsTableTableManager
                 Value<double> balance = const Value.absent(),
                 Value<String> currency = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime?> deletedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => AccountsCompanion(
                 id: id,
@@ -6535,6 +6670,7 @@ class $$AccountsTableTableManager
                 balance: balance,
                 currency: currency,
                 createdAt: createdAt,
+                deletedAt: deletedAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -6544,6 +6680,7 @@ class $$AccountsTableTableManager
                 Value<double> balance = const Value.absent(),
                 Value<String> currency = const Value.absent(),
                 required DateTime createdAt,
+                Value<DateTime?> deletedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => AccountsCompanion.insert(
                 id: id,
@@ -6551,6 +6688,7 @@ class $$AccountsTableTableManager
                 balance: balance,
                 currency: currency,
                 createdAt: createdAt,
+                deletedAt: deletedAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -9274,13 +9412,14 @@ class Accounts extends Table {
 
   TextColumn get name => text()();
 
-  RealColumn get balance =>
-      real().withDefault(const Constant(0))();
+  RealColumn get balance => real().withDefault(const Constant(0))();
 
-  TextColumn get currency =>
-      text().withDefault(const Constant('INR'))();
+  TextColumn get currency => text().withDefault(const Constant('EUR'))();
 
   DateTimeColumn get createdAt => dateTime()();
+
+  /// Soft delete (Chat 10). Null = active. Rule 4.
+  DateTimeColumn get deletedAt => dateTime().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -9611,6 +9750,9 @@ class Tasks extends Table {
 
   DateTimeColumn get createdAt => dateTime()();
 
+  /// Soft delete (Chat 10). Null = active. Rule 4.
+  DateTimeColumn get deletedAt => dateTime().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -9804,16 +9946,16 @@ FILE: lib\core\theme\design_tokens\app_colors.dart
 import 'package:flutter/material.dart';
 
 /// Centralized color tokens used across Aureus, based on the frozen
-/// Aureus Visual Identity spec ("Quiet Luxury" â€” Deep Emerald, Soft Ivory,
-/// Muted Gold). Never use Colors.* directly inside feature modules.
+/// Aureus Visual Identity spec ("Quiet Luxury"). Never use Colors.*
+/// directly inside feature modules.
 final class AppColors {
   AppColors._();
 
   // Brand
-  static const Color primary = Color(0xFF0E9F6E); // Deep Emerald
-  static const Color primaryDark = Color(0xFF0B7A55); // Emerald, pressed/darker
-  static const Color secondary = Color(0xFFF4EFE4); // Soft Ivory White
-  static const Color tertiary = Color(0xFFC5A253); // Muted Gold â€” rare, for emphasis only
+  static const Color primary = Color(0xFF0E9F6E);
+  static const Color primaryDark = Color(0xFF0B7A55);
+  static const Color secondary = Color(0xFFF4EFE4);
+  static const Color tertiary = Color(0xFFC5A253);
 
   // Status
   static const Color success = Color(0xFF16A34A);
@@ -9821,16 +9963,17 @@ final class AppColors {
   static const Color error = Color(0xFFDC2626);
   static const Color info = Color(0xFF0284C7);
 
-  // Light surfaces â€” ivory-tinted, never pure white
-  static const Color backgroundLight = Color(0xFFFAF9F5);
-  static const Color surfaceLight = Color(0xFFFFFDF9);
-  static const Color surfaceVariantLight = Color(0xFFF1EEE5);
+  // Light surfaces (Level 0-3, Chat 10: added pageLight for Level 1)
+  static const Color backgroundLight = Color(0xFFFAF9F5); // Level 0 - shell
+  static const Color pageLight = Color(0xFFF4F2EC); // Level 1 - page
+  static const Color surfaceLight = Color(0xFFFFFDF9); // Level 2 - cards
+  static const Color surfaceVariantLight = Color(0xFFEFEBDF); // Level 3 - dialogs
 
-  // Dark surfaces â€” layered charcoal (Level 0 â†’ Level 3)
-  static const Color backgroundDark = Color(0xFF0E1211); // Level 0 â€” app shell
-  static const Color pageDark = Color(0xFF141817); // Level 1 â€” page background
-  static const Color surfaceDark = Color(0xFF1B2020); // Level 2 â€” cards
-  static const Color surfaceVariantDark = Color(0xFF242A29); // Level 3 â€” dialogs/popovers
+  // Dark surfaces (Level 0-3)
+  static const Color backgroundDark = Color(0xFF0E1211); // Level 0 - shell
+  static const Color pageDark = Color(0xFF141817); // Level 1 - page
+  static const Color surfaceDark = Color(0xFF1B2020); // Level 2 - cards
+  static const Color surfaceVariantDark = Color(0xFF242A29); // Level 3 - dialogs
 
   // Borders
   static const Color outline = Color(0xFFD8D3C6);
@@ -9838,7 +9981,7 @@ final class AppColors {
 
   // Text
   static const Color textPrimary = Color(0xFF1B1F1E);
-  static const Color textPrimaryDark = Color(0xFFF4EFE4); // Ivory on dark surfaces
+  static const Color textPrimaryDark = Color(0xFFF4EFE4);
   static const Color textSecondary = Color(0xFF6B7280);
   static const Color textDisabled = Color(0xFF9CA3AF);
 }
@@ -10046,17 +10189,9 @@ FILE: lib\core\theme\theme\app_theme.dart
 import 'package:flutter/material.dart';
 
 import '../design_tokens/app_colors.dart';
+import '../design_tokens/app_radius.dart';
 import '../design_tokens/app_typography.dart';
 
-/// Page transition builder used when Reduced Motion is enabled
-/// (Settings, Chat 09). Renders the destination immediately with no
-/// slide/fade rather than trying to retrofit every individual
-/// animation in the app -- go_router page transitions are the one
-/// motion effect common to every screen, so this is the honest,
-/// meaningfully-wired slice of "respect reduced motion" for this
-/// chat. Per-widget animations (hover, dialog open/close, etc.) are
-/// not yet audited against this preference -- see Master Plan
-/// Section 2.
 class _InstantPageTransitionsBuilder extends PageTransitionsBuilder {
   const _InstantPageTransitionsBuilder();
 
@@ -10114,6 +10249,11 @@ final class AureusTheme {
           side: const BorderSide(color: AppColors.outline, width: 1),
         ),
       ),
+      // Chat 10: dialogs now sit at Level 3, distinct from Level 2 cards.
+      dialogTheme: DialogThemeData(
+        backgroundColor: AppColors.surfaceVariantLight,
+        shape: RoundedRectangleBorder(borderRadius: AppRadius.dialog),
+      ),
     );
   }
 
@@ -10145,6 +10285,10 @@ final class AureusTheme {
           borderRadius: BorderRadius.circular(16),
           side: const BorderSide(color: AppColors.outlineDark, width: 1),
         ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: AppColors.surfaceVariantDark,
+        shape: RoundedRectangleBorder(borderRadius: AppRadius.dialog),
       ),
     );
   }
@@ -10277,7 +10421,6 @@ class DefaultDashboardWidgets {
 
   static void initialize() {
     if (_initialized) return;
-
     _initialized = true;
 
     WidgetRegistry.register(
@@ -10287,9 +10430,7 @@ class DefaultDashboardWidgets {
         size: DashboardWidgetSize.large,
         order: 1,
         builder: (_) => const Card(
-          child: Center(
-            child: Text('Welcome to Aureus'),
-          ),
+          child: Center(child: Text('Welcome to Aureus')),
         ),
       ),
     );
@@ -10333,26 +10474,15 @@ class DefaultDashboardWidgets {
       ),
     );
 
-    WidgetRegistry.register(
-      DashboardWidgetModel(
-        id: 'status',
-        title: 'System Status',
-        size: DashboardWidgetSize.medium,
-        order: 5,
-        builder: (_) => const Card(
-          child: Center(
-            child: Text('System Ready'),
-          ),
-        ),
-      ),
-    );
+    // 'System Status' placeholder removed (Chat 10) -- it was a Chat 1
+    // registry smoke-test that was never meant to ship.
 
     WidgetRegistry.register(
       DashboardWidgetModel(
         id: 'recent_activity',
         title: 'Recent Activity',
         size: DashboardWidgetSize.large,
-        order: 6,
+        order: 5,
         builder: (_) => const RecentActivityWidget(),
       ),
     );
@@ -12828,10 +12958,6 @@ import '../../../core/theme/design_tokens/app_spacing.dart';
 import '../../../shared/constants/activity_constants.dart';
 import '../../../shared/providers/activity_provider.dart';
 
-/// Reads the shared ActivityLog directly. Per the Dashboard OS spec,
-/// this is the only place Recent Activity is rendered, and it never
-/// duplicates data â€” every row is a real, persisted ActivityLog record
-/// written by a feature controller (Task/Finance today).
 class RecentActivityWidget extends ConsumerWidget {
   const RecentActivityWidget({super.key});
 
@@ -12845,12 +12971,15 @@ class RecentActivityWidget extends ConsumerWidget {
           return const _EmptyState();
         }
 
+        // Chat 10 fix: this widget lives inside an Expanded cell in
+        // WidgetShell, which gives it a real bounded height. The old
+        // shrinkWrap:true + NeverScrollableScrollPhysics combination
+        // made that bounded space non-scrollable, so anything past the
+        // visible cut-off was simply unreachable. A normal ListView
+        // inside that bounded box scrolls correctly.
         return ListView.separated(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
           itemCount: items.length,
-          separatorBuilder: (_, _) =>
-              const SizedBox(height: AppSpacing.xs),
+          separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.xs),
           itemBuilder: (context, index) => _ActivityRow(entry: items[index]),
         );
       },
@@ -12912,12 +13041,10 @@ class _ActivityRow extends StatelessWidget {
 
   String get _relativeTime {
     final diff = DateTime.now().difference(entry.createdAt);
-
     if (diff.inMinutes < 1) return 'Just now';
     if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
     if (diff.inHours < 24) return '${diff.inHours}h ago';
     if (diff.inDays < 7) return '${diff.inDays}d ago';
-
     final date = entry.createdAt;
     return '${date.day}/${date.month}/${date.year}';
   }
@@ -13084,6 +13211,7 @@ FILE: lib\features\dashboard\widgets\app_shell.dart
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/theme/design_tokens/app_colors.dart';
 import 'app_sidebar.dart';
 
 class NavItem {
@@ -13140,11 +13268,7 @@ const List<NavItem> aureusNavItems = [
 ];
 
 class AppShell extends StatelessWidget {
-  const AppShell({
-    super.key,
-    required this.location,
-    required this.child,
-  });
+  const AppShell({super.key, required this.location, required this.child});
 
   final String location;
   final Widget child;
@@ -13155,18 +13279,26 @@ class AppShell extends StatelessWidget {
       (item) => item.path == location,
     );
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     return Scaffold(
       body: Row(
         children: [
           AppSidebar(
             selectedIndex: selectedIndex < 0 ? 0 : selectedIndex,
             items: aureusNavItems,
-            onSelected: (index) {
-              context.go(aureusNavItems[index].path);
-            },
+            onSelected: (index) => context.go(aureusNavItems[index].path),
           ),
           const VerticalDivider(width: 1),
-          Expanded(child: child),
+          // Chat 10: page content now sits at Level 1 (pageDark/pageLight),
+          // visually distinct from the Level 0 shell background behind the
+          // sidebar and the Level 2 cards inside it.
+          Expanded(
+            child: Container(
+              color: isDark ? AppColors.pageDark : AppColors.pageLight,
+              child: child,
+            ),
+          ),
         ],
       ),
     );
@@ -18131,8 +18263,7 @@ import '../../core/database/database_provider.dart';
 import '../repositories/activity_log_repository.dart';
 import '../repositories/reminder_repository.dart';
 
-final activityLogRepositoryProvider =
-    Provider<ActivityLogRepository>((ref) {
+final activityLogRepositoryProvider = Provider<ActivityLogRepository>((ref) {
   return ActivityLogRepository(ref.watch(databaseProvider));
 });
 
@@ -18142,10 +18273,6 @@ final reminderRepositoryProvider = Provider<ReminderRepository>((ref) {
 
 const _uuid = Uuid();
 
-/// Convenience so every feature controller writes an ActivityLog entry
-/// the same way, instead of each one generating its own UUID and
-/// repeating the same repository call shape. Task and Finance
-/// controllers both call this after every create/update/delete.
 Future<void> logActivity(
   Ref ref, {
   required String entityType,
@@ -18164,12 +18291,9 @@ Future<void> logActivity(
       );
 }
 
-/// Most recent activity across every module, newest first. Consumed
-/// directly by the Dashboard's Recent Activity widget â€” nothing else
-/// should query ActivityLogs independently (One Source of Truth).
-final recentActivityProvider =
-    FutureProvider<List<ActivityLog>>((ref) async {
-  return ref.watch(activityLogRepositoryProvider).getRecent(limit: 10);
+/// Chat 10: capped at 20 (was 10) per user request, still newest-first.
+final recentActivityProvider = FutureProvider<List<ActivityLog>>((ref) async {
+  return ref.watch(activityLogRepositoryProvider).getRecent(limit: 20);
 });
 
 ============================================================
@@ -19210,6 +19334,8 @@ class CategoryRepository {
 FILE: lib\shared\repositories\finance_repository.dart
 ============================================================
 
+import 'package:drift/drift.dart';
+
 import '../../core/database/app_database.dart';
 
 class FinanceRepository {
@@ -19220,7 +19346,9 @@ class FinanceRepository {
   // ---------------- Accounts ----------------
 
   Future<List<Account>> getAccounts() {
-    return _database.select(_database.accounts).get();
+    return (_database.select(_database.accounts)
+          ..where((a) => a.deletedAt.isNull()))
+        .get();
   }
 
   Future<Account?> getAccount(String id) {
@@ -19229,24 +19357,27 @@ class FinanceRepository {
         .getSingleOrNull();
   }
 
-  Future<void> insertAccount(
-    AccountsCompanion account,
-  ) async {
+  Future<void> insertAccount(AccountsCompanion account) async {
     await _database.into(_database.accounts).insert(account);
   }
 
-  Future<void> updateAccount(
-    Account account,
-  ) async {
+  Future<void> updateAccount(Account account) async {
     await _database.update(_database.accounts).replace(account);
   }
 
-  Future<void> deleteAccount(
-    String id,
-  ) async {
-    await (_database.delete(_database.accounts)
+  /// Soft delete (Chat 10, Rule 4). Existing transactions keep
+  /// referencing the account id; the UI already falls back to "Unknown
+  /// Account" for display, unchanged from before this chat.
+  Future<void> deleteAccount(String id) async {
+    await (_database.update(_database.accounts)
           ..where((a) => a.id.equals(id)))
-        .go();
+        .write(AccountsCompanion(deletedAt: Value(DateTime.now())));
+  }
+
+  Future<void> restoreAccount(String id) async {
+    await (_database.update(_database.accounts)
+          ..where((a) => a.id.equals(id)))
+        .write(const AccountsCompanion(deletedAt: Value(null)));
   }
 
   // ---------------- Transactions ----------------
@@ -19255,23 +19386,15 @@ class FinanceRepository {
     return _database.select(_database.transactions).get();
   }
 
-  Future<void> insertTransaction(
-    TransactionsCompanion transaction,
-  ) async {
+  Future<void> insertTransaction(TransactionsCompanion transaction) async {
     await _database.into(_database.transactions).insert(transaction);
   }
 
-  Future<void> updateTransaction(
-    Transaction transaction,
-  ) async {
-    await _database
-        .update(_database.transactions)
-        .replace(transaction);
+  Future<void> updateTransaction(Transaction transaction) async {
+    await _database.update(_database.transactions).replace(transaction);
   }
 
-  Future<void> deleteTransaction(
-    String id,
-  ) async {
+  Future<void> deleteTransaction(String id) async {
     await (_database.delete(_database.transactions)
           ..where((t) => t.id.equals(id)))
         .go();
@@ -19606,15 +19729,13 @@ class TaskRepository {
 
   Future<List<Task>> getAllTasks() {
     return (_database.select(_database.tasks)
-          ..orderBy([
-            (t) => OrderingTerm.asc(t.createdAt),
-          ]))
+          ..where((t) => t.deletedAt.isNull())
+          ..orderBy([(t) => OrderingTerm.asc(t.createdAt)]))
         .get();
   }
 
   Future<Task?> getTask(String id) {
-    return (_database.select(_database.tasks)
-          ..where((t) => t.id.equals(id)))
+    return (_database.select(_database.tasks)..where((t) => t.id.equals(id)))
         .getSingleOrNull();
   }
 
@@ -19626,10 +19747,17 @@ class TaskRepository {
     await _database.update(_database.tasks).replace(task);
   }
 
+  /// Soft delete (Chat 10, Rule 4). Row is never physically removed --
+  /// deletedAt is populated instead so it drops out of getAllTasks()
+  /// while remaining recoverable and safe to reference from ActivityLog.
   Future<void> deleteTask(String id) async {
-    await (_database.delete(_database.tasks)
-          ..where((t) => t.id.equals(id)))
-        .go();
+    await (_database.update(_database.tasks)..where((t) => t.id.equals(id)))
+        .write(TasksCompanion(deletedAt: Value(DateTime.now())));
+  }
+
+  Future<void> restoreTask(String id) async {
+    await (_database.update(_database.tasks)..where((t) => t.id.equals(id)))
+        .write(const TasksCompanion(deletedAt: Value(null)));
   }
 }
 
@@ -19792,6 +19920,7 @@ dev_dependencies:
     sdk: flutter
 
   flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.4
 
   # Code Generation
   build_runner: any
@@ -19807,6 +19936,13 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/icons/app_icon.png"
+  adaptive_icon_background: "#0E3B2E"
+  adaptive_icon_foreground: "assets/icons/app_icon.png"
 
 ============================================================
 FILE: test\widget_test.dart

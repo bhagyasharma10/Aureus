@@ -6,29 +6,49 @@ import '../../features/dashboard/pages/dashboard_page.dart';
 import '../../features/dashboard/widgets/app_shell.dart';
 import '../../features/documents/pages/documents_page.dart';
 import '../../features/finance/pages/finance_page.dart';
+import '../../features/onboarding/pages/onboarding_page.dart';
 import '../../features/settings/pages/settings_page.dart';
+import '../../features/splash/pages/splash_page.dart';
 import '../../features/tasks/pages/tasks_page.dart';
 import '../../shared/providers/preference_provider.dart';
+import 'navigation_targets.dart';
 
-/// The router is now built through a provider (rather than a bare
-/// top-level `final`) so its `initialLocation` can read the user's
-/// saved Default Landing Page preference (Chat 09) at construction
-/// time. Navigation itself still goes exclusively through go_router
-/// (Rule 10) -- this only changes how the GoRouter instance is
-/// created, not how screens navigate. Changing the landing page
-/// preference takes effect on next launch, not live, since GoRouter
-/// isn't rebuilt mid-session over a settings change.
+/// The router is built through a provider so its redirect logic can
+/// read saved preferences (Chat 09's Default Landing Page, Chat 11's
+/// onboarding-completed flag) at construction time. Navigation itself
+/// still goes exclusively through go_router (Rule 10).
+///
+/// Every launch now starts at '/splash' -- SplashPage handles its own
+/// timer-based navigation to either '/onboarding' (first run) or the
+/// resolved landing page, rather than the router redirecting away from
+/// splash immediately.
 final appRouterProvider = Provider<GoRouter>((ref) {
-  final landingPage =
-      ref.read(preferenceRepositoryProvider).getDefaultLandingPage();
-
-  final validPaths = aureusNavItems.map((item) => item.path).toSet();
-  final initialLocation =
-      validPaths.contains(landingPage) ? landingPage : '/';
+  final prefs = ref.read(preferenceRepositoryProvider);
+  final postOnboardingLocation = resolvePostOnboardingLocation(prefs);
 
   return GoRouter(
-    initialLocation: initialLocation,
+    initialLocation: '/splash',
+    redirect: (context, state) {
+      final path = state.uri.toString();
+
+      if (path == '/splash') return null;
+
+      final completed = prefs.getHasCompletedOnboarding();
+      final atOnboarding = path == '/onboarding';
+
+      if (!completed && !atOnboarding) return '/onboarding';
+      if (completed && atOnboarding) return postOnboardingLocation;
+      return null;
+    },
     routes: [
+      GoRoute(
+        path: '/splash',
+        builder: (context, state) => const SplashPage(),
+      ),
+      GoRoute(
+        path: '/onboarding',
+        builder: (context, state) => const OnboardingPage(),
+      ),
       ShellRoute(
         builder: (context, state, child) {
           return AppShell(

@@ -5,6 +5,7 @@ import '../../../core/theme/design_tokens/app_spacing.dart';
 import '../../../core/theme/theme/theme_provider.dart';
 import '../../../shared/providers/preference_provider.dart';
 import '../components/landing_page_selector.dart';
+import '../components/profile_section.dart';
 import '../components/settings_section.dart';
 import '../components/theme_mode_selector.dart';
 import '../components/toggle_setting_tile.dart';
@@ -26,6 +27,12 @@ class SettingsPage extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            const SettingsSection(
+              title: 'Profile',
+              description: 'Your name and photo, shown within Aureus only.',
+              children: [ProfileSection()],
+            ),
+            const SizedBox(height: AppSpacing.xl),
             SettingsSection(
               title: 'Appearance',
               description: 'Choose how Aureus looks on this device.',

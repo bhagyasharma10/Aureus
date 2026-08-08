@@ -52,14 +52,24 @@ class TransactionCard extends StatelessWidget {
               ),
           ],
         ),
+        // Chat 11 fix: the amount used to sit in a plain Row next to
+        // the overflow menu with no way to shrink -- on a narrow phone
+        // a long amount could push past the trailing slot's width and
+        // trigger the classic RenderFlex overflow warning. Wrapping it
+        // in Flexible lets it ellipsize instead of overflowing.
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              '${_isIncome ? '+' : ''}${transaction.amount.toStringAsFixed(2)}',
-              style: theme.textTheme.titleMedium?.copyWith(
-                color: amountColor,
-                fontWeight: FontWeight.w700,
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 90),
+              child: Text(
+                '${_isIncome ? '+' : ''}${transaction.amount.toStringAsFixed(2)}',
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.right,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  color: amountColor,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
             PopupMenuButton<String>(

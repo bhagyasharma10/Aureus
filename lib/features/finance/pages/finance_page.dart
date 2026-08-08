@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../core/theme/design_tokens/app_breakpoints.dart';
 import '../../../core/theme/design_tokens/app_spacing.dart';
 import '../../../shared/providers/finance_provider.dart';
 import '../components/account_list.dart';
@@ -86,15 +87,68 @@ class FinancePage extends ConsumerWidget {
 
     if (confirm != true) return;
 
-    await ref
-        .read(financeControllerProvider)
-        .deleteTransaction(transaction);
+    await ref.read(financeControllerProvider).deleteTransaction(transaction);
 
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Transaction deleted')),
       );
     }
+  }
+
+  List<Widget> _actions(BuildContext context) {
+    final compact = !AureusBreakpoints.isDesktop(context) &&
+        !AureusBreakpoints.isTablet(context);
+
+    if (!compact) {
+      return [
+        Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: IconButton(
+            onPressed: () => CategoryManagerDialog.show(context),
+            icon: const Icon(Icons.sell_outlined),
+            tooltip: 'Manage Categories',
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: OutlinedButton.icon(
+            onPressed: () => AccountFormDialog.show(context),
+            icon: const Icon(Icons.add),
+            label: const Text('Add Account'),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(right: 16),
+          child: FilledButton.icon(
+            onPressed: () => TransactionFormDialog.show(context),
+            icon: const Icon(Icons.add),
+            label: const Text('Add Transaction'),
+          ),
+        ),
+      ];
+    }
+
+    return [
+      IconButton(
+        onPressed: () => CategoryManagerDialog.show(context),
+        icon: const Icon(Icons.sell_outlined),
+        tooltip: 'Manage Categories',
+      ),
+      IconButton(
+        onPressed: () => AccountFormDialog.show(context),
+        icon: const Icon(Icons.add_card_outlined),
+        tooltip: 'Add Account',
+      ),
+      Padding(
+        padding: const EdgeInsets.only(right: 4),
+        child: IconButton(
+          onPressed: () => TransactionFormDialog.show(context),
+          icon: const Icon(Icons.add),
+          tooltip: 'Add Transaction',
+        ),
+      ),
+    ];
   }
 
   @override
@@ -106,32 +160,7 @@ class FinancePage extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Finance'),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: IconButton(
-              onPressed: () => CategoryManagerDialog.show(context),
-              icon: const Icon(Icons.sell_outlined),
-              tooltip: 'Manage Categories',
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: OutlinedButton.icon(
-              onPressed: () => AccountFormDialog.show(context),
-              icon: const Icon(Icons.add),
-              label: const Text('Add Account'),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(right: 16),
-            child: FilledButton.icon(
-              onPressed: () => TransactionFormDialog.show(context),
-              icon: const Icon(Icons.add),
-              label: const Text('Add Transaction'),
-            ),
-          ),
-        ],
+        actions: _actions(context),
       ),
       body: Padding(
         padding: const EdgeInsets.all(AppSpacing.lg),
@@ -143,18 +172,57 @@ class FinancePage extends ConsumerWidget {
               data: (accounts) => AccountList(
                 accounts: accounts,
                 selectedAccountId: selectedAccountId,
-                onSelect: (id) => ref
-                    .read(selectedAccountProvider.notifier)
-                    .select(id),
+                onSelect: (id) =>
+                    ref.read(selectedAccountProvider.notifier).select(id),
                 onEdit: (account) =>
                     AccountFormDialog.show(context, account: account),
-                onDelete: (account) =>
-                    _deleteAccount(context, ref, account),
+                onDelete: (account) => _deleteAccount(context, ref, account),
               ),
-              loading: () =>
-                  const Center(child: CircularProgressIndicator()),
+              loading: () => const Center(child: CircularProgressIndicator()),
               error: (error, _) => Center(child: Text(error.toString())),
             );
+
+            String nameFor(List<Account> accounts, String id) {
+              final match = accounts.where((a) => a.id == id).toList();
+              return match.isEmpty ? 'Unknown Account' : match.first.name;
+            }
+
+            if (!isWide) {
+              // Chat 11 fix (2nd pass): search/filter was previously
+              // last in the stack, below Accounts and 4 stacked Summary
+              // Cards -- on a phone that pushed it hundreds of pixels
+              // down, effectively "at the bottom" even though it wasn't
+              // literally the final widget. Search now comes first,
+              // directly under the AppBar, matching how search behaves
+              // everywhere else in Aureus (Tasks, Documents).
+              return SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const FinanceToolbar(),
+                    const SizedBox(height: AppSpacing.lg),
+                    const FinanceSummaryCards(),
+                    const SizedBox(height: AppSpacing.lg),
+                    accountsPanel,
+                    const SizedBox(height: AppSpacing.md),
+                    accountsAsync.when(
+                      data: (accounts) => TransactionList(
+                        transactions: transactions,
+                        accountNameFor: (id) => nameFor(accounts, id),
+                        onEdit: (t) =>
+                            TransactionFormDialog.show(context, transaction: t),
+                        onDelete: (t) => _deleteTransaction(context, ref, t),
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                      ),
+                      loading: () =>
+                          const Center(child: CircularProgressIndicator()),
+                      error: (error, _) => Center(child: Text(error.toString())),
+                    ),
+                  ],
+                ),
+              );
+            }
 
             final transactionsPanel = Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -165,51 +233,20 @@ class FinancePage extends ConsumerWidget {
                 const SizedBox(height: AppSpacing.md),
                 Expanded(
                   child: accountsAsync.when(
-                    data: (accounts) {
-                      String nameFor(String id) {
-                        final match =
-                            accounts.where((a) => a.id == id).toList();
-                        return match.isEmpty
-                            ? 'Unknown Account'
-                            : match.first.name;
-                      }
-
-                      return TransactionList(
-                        transactions: transactions,
-                        accountNameFor: nameFor,
-                        onEdit: (t) => TransactionFormDialog.show(
-                          context,
-                          transaction: t,
-                        ),
-                        onDelete: (t) =>
-                            _deleteTransaction(context, ref, t),
-                      );
-                    },
-                    loading: () => const Center(
-                      child: CircularProgressIndicator(),
+                    data: (accounts) => TransactionList(
+                      transactions: transactions,
+                      accountNameFor: (id) => nameFor(accounts, id),
+                      onEdit: (t) =>
+                          TransactionFormDialog.show(context, transaction: t),
+                      onDelete: (t) => _deleteTransaction(context, ref, t),
                     ),
-                    error: (error, _) =>
-                        Center(child: Text(error.toString())),
+                    loading: () =>
+                        const Center(child: CircularProgressIndicator()),
+                    error: (error, _) => Center(child: Text(error.toString())),
                   ),
                 ),
               ],
             );
-
-            if (!isWide) {
-              return SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    accountsPanel,
-                    const SizedBox(height: AppSpacing.lg),
-                    SizedBox(
-                      height: 600,
-                      child: transactionsPanel,
-                    ),
-                  ],
-                ),
-              );
-            }
 
             return Row(
               crossAxisAlignment: CrossAxisAlignment.start,
