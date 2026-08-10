@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../shared/providers/preference_provider.dart';
 import '../../../shared/providers/task_provider.dart';
+import '../../../shared/utils/compact_layout.dart';
+import '../../dashboard/widgets/aureus_header.dart';
 import '../components/task_list.dart';
 import '../components/task_toolbar.dart';
 import '../controllers/task_controller.dart';
@@ -40,46 +43,32 @@ class TasksPage extends ConsumerWidget {
 
     if (confirm != true) return;
 
-    await ref
-        .read(taskControllerProvider)
-        .deleteTask(task.id);
+    await ref.read(taskControllerProvider).deleteTask(task.id);
 
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Task deleted'),
-        ),
+        const SnackBar(content: Text('Task deleted')),
       );
     }
   }
 
-  Future<void> _toggleTask(
-    WidgetRef ref,
-    Task task,
-  ) async {
-    await ref
-        .read(taskControllerProvider)
-        .toggleCompleted(task);
+  Future<void> _toggleTask(WidgetRef ref, Task task) async {
+    await ref.read(taskControllerProvider).toggleCompleted(task);
   }
 
-  void _editTask(
-  BuildContext context,
-  Task task,
-) {
-  TaskFormDialog.show(
-    context,
-    task: task,
-  );
-}
+  void _editTask(BuildContext context, Task task) {
+    TaskFormDialog.show(context, task: task);
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final filter = ref.watch(taskFilterProvider);
     final tasks = ref.watch(taskListProvider);
+    final compact = ref.watch(compactModeProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Tasks'),
+      appBar: AureusHeader(
+        title: 'Tasks',
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 16),
@@ -94,52 +83,37 @@ class TasksPage extends ConsumerWidget {
         ],
       ),
       body: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: pagePadding(compact: compact),
         child: Column(
           children: [
             TaskToolbar(
               selected: filter,
               onChanged: (value) {
-                ref
-                    .read(taskFilterProvider.notifier)
-                    .setFilter(value);
+                ref.read(taskFilterProvider.notifier).setFilter(value);
               },
             ),
-
             const SizedBox(height: 16),
-
             Expanded(
               child: tasks.when(
                 data: (items) {
                   return TaskList(
                     tasks: items,
-
                     onToggleCompleted: (task) {
                       _toggleTask(ref, task);
                     },
-
                     onEdit: (task) {
                       _editTask(context, task);
                     },
-
                     onDelete: (task) {
-                      _deleteTask(
-                        context,
-                        ref,
-                        task,
-                      );
+                      _deleteTask(context, ref, task);
                     },
                   );
                 },
-
                 loading: () => const Center(
                   child: CircularProgressIndicator(),
                 ),
-
                 error: (error, _) => Center(
-                  child: Text(
-                    error.toString(),
-                  ),
+                  child: Text(error.toString()),
                 ),
               ),
             ),

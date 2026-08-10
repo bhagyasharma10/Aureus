@@ -61,36 +61,59 @@ const List<NavItem> aureusNavItems = [
 ];
 
 /// Mobile bottom nav shows these paths; everything else lives behind
-/// "More". Kept here, next to the master nav list it's derived from,
-/// rather than inside AppBottomNav.
+/// "More".
 const List<String> _mobilePrimaryPaths = ['/', '/tasks', '/finance'];
 
-/// Responsive app shell (Chat 11 audit).
+/// Exposes the tablet breakpoint's outer Scaffold key to AureusHeader
+/// so it can open the nav drawer despite living inside a *different*,
+/// inner Scaffold (each feature page still owns its own Scaffold for
+/// its AppBar/body -- see AureusHeader's doc comment). Desktop and
+/// mobile always pass null here, since neither breakpoint has a
+/// drawer to open.
+class AppShellScaffoldScope extends InheritedWidget {
+  const AppShellScaffoldScope({
+    super.key,
+    required this.scaffoldKey,
+    required super.child,
+  });
+
+  final GlobalKey<ScaffoldState>? scaffoldKey;
+
+  static GlobalKey<ScaffoldState>? maybeOf(BuildContext context) {
+    final scope =
+        context.dependOnInheritedWidgetOfExactType<AppShellScaffoldScope>();
+    return scope?.scaffoldKey;
+  }
+
+  @override
+  bool updateShouldNotify(AppShellScaffoldScope oldWidget) =>
+      oldWidget.scaffoldKey != scaffoldKey;
+}
+
+/// Responsive app shell (Chat 11 audit, header revisited Chat 12).
 ///
 /// Three breakpoint-driven layouts, matching the frozen Responsive
-/// Layout System spec (Document 04):
-/// - Desktop (>=1200px): persistent NavigationRail sidebar, unchanged
-///   from Chat 1.
-/// - Tablet (900-1199px): hidden-by-default Drawer, opened via the
-///   standard Material left-edge swipe gesture.
-/// - Mobile (<900px): bottom navigation bar with the three
-///   highest-priority destinations plus a "More" sheet for the rest.
-///
-/// No breakpoint adds its own outer AppBar. Every feature page already
-/// renders its own full AppBar with page-specific actions (e.g. "Add
-/// Task"); a second shell-level AppBar would duplicate titles. This
-/// matches pre-existing desktop behaviour, where AppShell has never
-/// rendered an AppBar -- Dashboard (which has no AppBar of its own)
-/// stays title-less on every breakpoint, not just desktop. That gap is
-/// pre-existing and not addressed by this pass.
-///
-/// Known follow-up, not done here: the tablet Drawer currently has no
-/// visible menu icon, only the edge-swipe gesture opens it.
-class AppShell extends StatelessWidget {
+/// Layout System spec. As of Chat 12, every feature page uses
+/// AureusHeader as its own Scaffold's `appBar` instead of a plain
+/// AppBar (the "Option B" decision) -- AppShell itself still adds no
+/// shell-level AppBar, it only supplies the drawer key on tablet so
+/// AureusHeader can render a working hamburger icon despite the
+/// nested-Scaffold structure.
+class AppShell extends StatefulWidget {
   const AppShell({super.key, required this.location, required this.child});
 
   final String location;
   final Widget child;
+
+  @override
+  State<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends State<AppShell> {
+  // Lives on State (not rebuilt fresh every build like a local
+  // GlobalKey would be) so the drawer's open/close identity stays
+  // stable across route changes.
+  final _tabletScaffoldKey = GlobalKey<ScaffoldState>();
 
   @override
   Widget build(BuildContext context) {
@@ -99,7 +122,7 @@ class AppShell extends StatelessWidget {
 
     if (AureusBreakpoints.isDesktop(context)) {
       final selectedIndex =
-          aureusNavItems.indexWhere((item) => item.path == location);
+          aureusNavItems.indexWhere((item) => item.path == widget.location);
 
       return Scaffold(
         body: Row(
@@ -110,7 +133,12 @@ class AppShell extends StatelessWidget {
               onSelected: (index) => context.go(aureusNavItems[index].path),
             ),
             const VerticalDivider(width: 1),
-            Expanded(child: Container(color: pageColor, child: child)),
+            Expanded(
+              child: AppShellScaffoldScope(
+                scaffoldKey: null,
+                child: Container(color: pageColor, child: widget.child),
+              ),
+            ),
           ],
         ),
       );
@@ -118,8 +146,13 @@ class AppShell extends StatelessWidget {
 
     if (AureusBreakpoints.isTablet(context)) {
       return Scaffold(
-        drawer: AppNavDrawer(location: location, items: aureusNavItems),
-        body: Container(color: pageColor, child: child),
+        key: _tabletScaffoldKey,
+        drawer:
+            AppNavDrawer(location: widget.location, items: aureusNavItems),
+        body: AppShellScaffoldScope(
+          scaffoldKey: _tabletScaffoldKey,
+          child: Container(color: pageColor, child: widget.child),
+        ),
       );
     }
 
@@ -131,9 +164,12 @@ class AppShell extends StatelessWidget {
         .toList();
 
     return Scaffold(
-      body: Container(color: pageColor, child: child),
+      body: AppShellScaffoldScope(
+        scaffoldKey: null,
+        child: Container(color: pageColor, child: widget.child),
+      ),
       bottomNavigationBar: AppBottomNav(
-        location: location,
+        location: widget.location,
         primaryItems: primaryItems,
         overflowItems: overflowItems,
       ),

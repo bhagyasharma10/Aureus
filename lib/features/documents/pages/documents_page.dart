@@ -4,6 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/theme/design_tokens/app_spacing.dart';
 import '../../../shared/providers/folder_provider.dart';
+import '../../../shared/providers/preference_provider.dart';
+import '../../../shared/utils/compact_layout.dart';
+import '../../dashboard/widgets/aureus_header.dart';
 import '../components/document_list.dart';
 import '../components/documents_toolbar.dart';
 import '../components/folder_list.dart';
@@ -87,7 +90,7 @@ class DocumentsPage extends ConsumerWidget {
           title: const Text('Delete Folder'),
           content: Text(
             'Delete "${folder.name}"?\n\n'
-            'Documents inside will move back to All Documents â€” nothing '
+            'Documents inside will move back to All Documents -- nothing '
             'is deleted.',
           ),
           actions: [
@@ -135,10 +138,11 @@ class DocumentsPage extends ConsumerWidget {
     final documents = ref.watch(filteredDocumentsProvider);
     final foldersAsync = ref.watch(foldersProvider);
     final selectedFolderId = ref.watch(selectedFolderProvider);
+    final compactMode = ref.watch(compactModeProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Documents'),
+      appBar: AureusHeader(
+        title: 'Documents',
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 16),
@@ -151,7 +155,7 @@ class DocumentsPage extends ConsumerWidget {
         ],
       ),
       body: Padding(
-        padding: const EdgeInsets.all(AppSpacing.lg),
+        padding: pagePadding(compact: compactMode),
         child: LayoutBuilder(
           builder: (context, constraints) {
             final isWide = constraints.maxWidth >= 900;

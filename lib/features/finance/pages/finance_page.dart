@@ -5,6 +5,9 @@ import '../../../core/database/app_database.dart';
 import '../../../core/theme/design_tokens/app_breakpoints.dart';
 import '../../../core/theme/design_tokens/app_spacing.dart';
 import '../../../shared/providers/finance_provider.dart';
+import '../../../shared/providers/preference_provider.dart';
+import '../../../shared/utils/compact_layout.dart';
+import '../../dashboard/widgets/aureus_header.dart';
 import '../components/account_list.dart';
 import '../components/finance_summary_cards.dart';
 import '../components/finance_toolbar.dart';
@@ -156,14 +159,15 @@ class FinancePage extends ConsumerWidget {
     final accountsAsync = ref.watch(accountsProvider);
     final transactions = ref.watch(filteredTransactionsProvider);
     final selectedAccountId = ref.watch(selectedAccountProvider);
+    final compactMode = ref.watch(compactModeProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Finance'),
+      appBar: AureusHeader(
+        title: 'Finance',
         actions: _actions(context),
       ),
       body: Padding(
-        padding: const EdgeInsets.all(AppSpacing.lg),
+        padding: pagePadding(compact: compactMode),
         child: LayoutBuilder(
           builder: (context, constraints) {
             final isWide = constraints.maxWidth >= 900;
@@ -188,13 +192,6 @@ class FinancePage extends ConsumerWidget {
             }
 
             if (!isWide) {
-              // Chat 11 fix (2nd pass): search/filter was previously
-              // last in the stack, below Accounts and 4 stacked Summary
-              // Cards -- on a phone that pushed it hundreds of pixels
-              // down, effectively "at the bottom" even though it wasn't
-              // literally the final widget. Search now comes first,
-              // directly under the AppBar, matching how search behaves
-              // everywhere else in Aureus (Tasks, Documents).
               return SingleChildScrollView(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -209,15 +206,18 @@ class FinancePage extends ConsumerWidget {
                       data: (accounts) => TransactionList(
                         transactions: transactions,
                         accountNameFor: (id) => nameFor(accounts, id),
-                        onEdit: (t) =>
-                            TransactionFormDialog.show(context, transaction: t),
+                        onEdit: (t) => TransactionFormDialog.show(
+                          context,
+                          transaction: t,
+                        ),
                         onDelete: (t) => _deleteTransaction(context, ref, t),
                         shrinkWrap: true,
                         physics: const NeverScrollableScrollPhysics(),
                       ),
                       loading: () =>
                           const Center(child: CircularProgressIndicator()),
-                      error: (error, _) => Center(child: Text(error.toString())),
+                      error: (error, _) =>
+                          Center(child: Text(error.toString())),
                     ),
                   ],
                 ),

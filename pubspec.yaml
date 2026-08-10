@@ -2,7 +2,7 @@ name: aureus
 description: Aureus - A Local-First Life Operating System.
 publish_to: "none"
 
-version: 0.1.0+1
+version: 1.0.0+2
 
 environment:
   sdk: ^3.10.0
@@ -35,7 +35,7 @@ dependencies:
   collection: any
   path: any
 
-  # File handling (Documents OS)
+  # File handling (Documents OS, Backup)
   file_picker: ^8.1.4
   url_launcher: ^6.3.1
 
@@ -46,6 +46,14 @@ dependencies:
 
   # Logging
   logging: any
+
+  # Export & Import
+  archive: ^3.6.1
+
+  # Notifications (Chat 12) -- Android/iOS only, see
+  # NotificationService's doc comment for the Windows gap.
+  flutter_local_notifications: ^18.0.1
+  timezone: ^0.9.4
 
 dev_dependencies:
   flutter_test:

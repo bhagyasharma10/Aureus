@@ -4,6 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/theme/design_tokens/app_spacing.dart';
 import '../../../shared/providers/academic_provider.dart';
+import '../../../shared/providers/preference_provider.dart';
+import '../../../shared/utils/compact_layout.dart';
+import '../../dashboard/widgets/aureus_header.dart';
 import '../components/academic_event_list.dart';
 import '../components/course_list.dart';
 import '../components/degree_progress_panel.dart';
@@ -13,10 +16,6 @@ import '../widgets/academic_event_form_dialog.dart';
 import '../widgets/course_form_dialog.dart';
 import '../widgets/institution_form_dialog.dart';
 
-/// Academic OS page. Chat 06 built Institutions/Courses (the "Courses"
-/// tab below). Chat 07 adds Timetable, Assignments & Exams, and a
-/// simplified Progress view -- all reading from AcademicEvents for the
-/// first time.
 class AcademicPage extends ConsumerStatefulWidget {
   const AcademicPage({super.key});
 
@@ -180,6 +179,7 @@ class _AcademicPageState extends ConsumerState<AcademicPage>
     final selectedInstitutionId = ref.watch(selectedInstitutionProvider);
     final allEvents = ref.watch(sortedAcademicEventsProvider);
     final assignmentsAndExams = ref.watch(assignmentsAndExamsProvider);
+    final compactMode = ref.watch(compactModeProvider);
     final allCourses = ref.watch(coursesProvider).maybeWhen(
           data: (value) => value,
           orElse: () => const <Course>[],
@@ -194,8 +194,8 @@ class _AcademicPageState extends ConsumerState<AcademicPage>
     final action = _primaryAction();
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Academic'),
+      appBar: AureusHeader(
+        title: 'Academic',
         bottom: TabBar(
           controller: _tabController,
           tabs: const [
@@ -218,7 +218,7 @@ class _AcademicPageState extends ConsumerState<AcademicPage>
         children: [
           // ---------------- Courses ----------------
           Padding(
-            padding: const EdgeInsets.all(AppSpacing.lg),
+            padding: pagePadding(compact: compactMode),
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final isWide = constraints.maxWidth >= 900;
@@ -288,7 +288,7 @@ class _AcademicPageState extends ConsumerState<AcademicPage>
           ),
           // ---------------- Timetable ----------------
           Padding(
-            padding: const EdgeInsets.all(AppSpacing.lg),
+            padding: pagePadding(compact: compactMode),
             child: AcademicEventList(
               events: allEvents,
               courseNameFor: courseNameFor,
@@ -306,7 +306,7 @@ class _AcademicPageState extends ConsumerState<AcademicPage>
           ),
           // ---------------- Assignments & Exams ----------------
           Padding(
-            padding: const EdgeInsets.all(AppSpacing.lg),
+            padding: pagePadding(compact: compactMode),
             child: AcademicEventList(
               events: assignmentsAndExams,
               courseNameFor: courseNameFor,
@@ -323,9 +323,9 @@ class _AcademicPageState extends ConsumerState<AcademicPage>
             ),
           ),
           // ---------------- Progress ----------------
-          const Padding(
-            padding: EdgeInsets.all(AppSpacing.lg),
-            child: DegreeProgressPanel(),
+          Padding(
+            padding: pagePadding(compact: compactMode),
+            child: const DegreeProgressPanel(),
           ),
         ],
       ),

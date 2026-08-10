@@ -6,15 +6,17 @@ import '../../../core/database/app_database.dart';
 import '../../../shared/constants/activity_constants.dart';
 import '../../../shared/providers/academic_provider.dart';
 import '../../../shared/providers/activity_provider.dart';
+import '../../../shared/providers/notification_provider.dart';
 
 final academicControllerProvider = Provider<AcademicController>((ref) {
   return AcademicController(ref);
 });
 
 /// Academic OS controller. Coordinates Institution/Course writes (Chat
-/// 06) and, as of Chat 07, AcademicEvent writes -- Timetable,
-/// Assignments/Exams, and completion toggles all funnel through here,
-/// mirroring the Task/Finance/Documents controllers already established.
+/// 06) and AcademicEvent writes (Chat 07). As of Chat 12, also keeps
+/// the shared Reminders table and local notifications in sync with
+/// each event's start time -- Assignment/Exam types get a day's lead
+/// time (see _leadTimeFor()).
 class AcademicController {
   AcademicController(this.ref);
 
@@ -79,15 +81,13 @@ class AcademicController {
     ref.invalidate(institutionsProvider);
   }
 
-  /// Deleting an institution never deletes its courses -- they return
-  /// to "No Institution", mirroring the Documents OS folder pattern.
   Future<void> deleteInstitution(Institution institution) async {
     await ref
         .read(academicRepositoryProvider)
         .clearInstitution(institution.id);
-    await ref.read(academicRepositoryProvider).deleteInstitution(
-          institution.id,
-        );
+    await ref
+        .read(academicRepositoryProvider)
+        .deleteInstitution(institution.id);
 
     await logActivity(
       ref,
@@ -237,6 +237,14 @@ class AcademicController {
       message: "$type '$trimmed' scheduled",
     );
 
+    await _syncReminder(
+      eventId: id,
+      title: trimmed,
+      type: type,
+      completed: false,
+      startTime: startTime,
+    );
+
     _refreshEvents();
   }
 
@@ -272,6 +280,14 @@ class AcademicController {
       message: "$type '$trimmed' updated",
     );
 
+    await _syncReminder(
+      eventId: event.id,
+      title: trimmed,
+      type: type,
+      completed: event.completed,
+      startTime: startTime,
+    );
+
     _refreshEvents();
   }
 
@@ -285,6 +301,14 @@ class AcademicController {
       action: ActivityActions.academicEventDeleted,
       message: "${event.type} '${event.title}' deleted",
     );
+
+    await ref.read(reminderRepositoryProvider).deleteForEntity(
+          entityType: EntityTypes.academicEvent,
+          entityId: event.id,
+        );
+    await ref
+        .read(notificationSchedulerProvider)
+        .cancelAcademicEventReminder(event.id);
 
     _refreshEvents();
   }
@@ -309,7 +333,75 @@ class AcademicController {
           : "${event.type} '${event.title}' reopened",
     );
 
+    await _syncReminder(
+      eventId: event.id,
+      title: event.title,
+      type: event.type,
+      completed: updated.completed,
+      startTime: event.startTime,
+    );
+
     _refreshEvents();
+  }
+
+  Duration _leadTimeFor(String type) {
+    return (type == 'ASSIGNMENT' || type == 'EXAM')
+        ? const Duration(hours: 24)
+        : Duration.zero;
+  }
+
+  Future<void> _syncReminder({
+    required String eventId,
+    required String title,
+    required String type,
+    required bool completed,
+    required DateTime startTime,
+  }) async {
+    final reminderRepo = ref.read(reminderRepositoryProvider);
+    final existing = await reminderRepo.findForEntity(
+      entityType: EntityTypes.academicEvent,
+      entityId: eventId,
+    );
+
+    final remindAt = startTime.subtract(_leadTimeFor(type));
+
+    if (completed) {
+      if (existing != null) {
+        await reminderRepo.deleteReminder(existing.id);
+      }
+    } else if (existing != null) {
+      await reminderRepo.updateReminder(
+        existing.copyWith(
+          title: title,
+          remindAt: remindAt,
+          completed: false,
+          updatedAt: DateTime.now(),
+        ),
+      );
+    } else {
+      final now = DateTime.now();
+      await reminderRepo.insertReminder(
+        RemindersCompanion.insert(
+          id: _uuid.v4(),
+          title: title,
+          entityType: EntityTypes.academicEvent,
+          entityId: eventId,
+          remindAt: remindAt,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+    }
+
+    await ref
+        .read(notificationSchedulerProvider)
+        .scheduleAcademicEventReminder(
+          eventId: eventId,
+          title: title,
+          type: type,
+          completed: completed,
+          startTime: startTime,
+        );
   }
 
   void _refreshCourses() {

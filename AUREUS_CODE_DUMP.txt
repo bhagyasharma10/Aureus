@@ -41,15 +41,65 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/router/app_router.dart';
+import '../core/services/notification_service.dart';
 import '../core/theme/theme/app_theme.dart';
 import '../core/theme/theme/theme_provider.dart';
+import '../shared/providers/notification_provider.dart';
 import '../shared/providers/preference_provider.dart';
 
-class AureusApp extends ConsumerWidget {
+class AureusApp extends ConsumerStatefulWidget {
   const AureusApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AureusApp> createState() => _AureusAppState();
+}
+
+/// Chat 12: owns the notification lifecycle -- initializes the plugin
+/// once, cancels the re-engagement nudge whenever the app is actually
+/// opened (opening the app IS the "come back" already happening), and
+/// re-schedules it whenever the app is backgrounded. See
+/// NotificationService's doc comment for the Windows limitation this
+/// inherits.
+class _AureusAppState extends ConsumerState<AureusApp>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _bootstrapNotifications();
+  }
+
+  Future<void> _bootstrapNotifications() async {
+    await NotificationService.instance.initialize();
+    await ref.read(notificationSchedulerProvider).cancelReengagementNudge();
+
+    if (ref.read(preferenceRepositoryProvider).getFinanceReminderEnabled()) {
+      await ref
+          .read(notificationSchedulerProvider)
+          .scheduleWeeklyFinanceReminder();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final scheduler = ref.read(notificationSchedulerProvider);
+
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      scheduler.scheduleReengagementNudge();
+    } else if (state == AppLifecycleState.resumed) {
+      scheduler.cancelReengagementNudge();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final themeMode = ref.watch(themeModeProvider);
     final reducedMotion = ref.watch(reducedMotionProvider);
     final router = ref.watch(appRouterProvider);
@@ -9852,29 +9902,49 @@ import '../../features/dashboard/pages/dashboard_page.dart';
 import '../../features/dashboard/widgets/app_shell.dart';
 import '../../features/documents/pages/documents_page.dart';
 import '../../features/finance/pages/finance_page.dart';
+import '../../features/onboarding/pages/onboarding_page.dart';
 import '../../features/settings/pages/settings_page.dart';
+import '../../features/splash/pages/splash_page.dart';
 import '../../features/tasks/pages/tasks_page.dart';
 import '../../shared/providers/preference_provider.dart';
+import 'navigation_targets.dart';
 
-/// The router is now built through a provider (rather than a bare
-/// top-level `final`) so its `initialLocation` can read the user's
-/// saved Default Landing Page preference (Chat 09) at construction
-/// time. Navigation itself still goes exclusively through go_router
-/// (Rule 10) -- this only changes how the GoRouter instance is
-/// created, not how screens navigate. Changing the landing page
-/// preference takes effect on next launch, not live, since GoRouter
-/// isn't rebuilt mid-session over a settings change.
+/// The router is built through a provider so its redirect logic can
+/// read saved preferences (Chat 09's Default Landing Page, Chat 11's
+/// onboarding-completed flag) at construction time. Navigation itself
+/// still goes exclusively through go_router (Rule 10).
+///
+/// Every launch now starts at '/splash' -- SplashPage handles its own
+/// timer-based navigation to either '/onboarding' (first run) or the
+/// resolved landing page, rather than the router redirecting away from
+/// splash immediately.
 final appRouterProvider = Provider<GoRouter>((ref) {
-  final landingPage =
-      ref.read(preferenceRepositoryProvider).getDefaultLandingPage();
-
-  final validPaths = aureusNavItems.map((item) => item.path).toSet();
-  final initialLocation =
-      validPaths.contains(landingPage) ? landingPage : '/';
+  final prefs = ref.read(preferenceRepositoryProvider);
+  final postOnboardingLocation = resolvePostOnboardingLocation(prefs);
 
   return GoRouter(
-    initialLocation: initialLocation,
+    initialLocation: '/splash',
+    redirect: (context, state) {
+      final path = state.uri.toString();
+
+      if (path == '/splash') return null;
+
+      final completed = prefs.getHasCompletedOnboarding();
+      final atOnboarding = path == '/onboarding';
+
+      if (!completed && !atOnboarding) return '/onboarding';
+      if (completed && atOnboarding) return postOnboardingLocation;
+      return null;
+    },
     routes: [
+      GoRoute(
+        path: '/splash',
+        builder: (context, state) => const SplashPage(),
+      ),
+      GoRoute(
+        path: '/onboarding',
+        builder: (context, state) => const OnboardingPage(),
+      ),
       ShellRoute(
         builder: (context, state, child) {
           return AppShell(
@@ -9912,6 +9982,197 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     ],
   );
 });
+
+============================================================
+FILE: lib\core\router\navigation_targets.dart
+============================================================
+
+import '../../features/dashboard/widgets/app_shell.dart';
+import '../../shared/repositories/preference_repository.dart';
+
+/// Shared by SplashPage and appRouterProvider so "where do we land after
+/// the splash/onboarding gate" logic exists in exactly one place, rather
+/// than drifting between two copies (One Source of Truth). Kept in its
+/// own file specifically to avoid a circular import between
+/// app_router.dart (which builds SplashPage's route) and splash_page.dart
+/// (which needs this same logic).
+String resolvePostOnboardingLocation(PreferenceRepository prefs) {
+  final landingPage = prefs.getDefaultLandingPage();
+  final validPaths = aureusNavItems.map((item) => item.path).toSet();
+  return validPaths.contains(landingPage) ? landingPage : '/';
+}
+
+============================================================
+FILE: lib\core\services\notification_service.dart
+============================================================
+
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:timezone/data/latest_all.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
+
+/// Thin wrapper around flutter_local_notifications.
+///
+/// KNOWN LIMITATION: flutter_local_notifications has no Windows
+/// implementation. Since Windows is Aureus' primary platform, every
+/// method here checks the platform first and safely no-ops on
+/// Windows/Linux/macOS rather than throwing -- notifications are
+/// Android-only in this chat. This is a real functionality gap, not
+/// an oversight; see the Master Plan for the honest accounting.
+class NotificationService {
+  NotificationService._();
+  static final NotificationService instance = NotificationService._();
+
+  final FlutterLocalNotificationsPlugin _plugin =
+      FlutterLocalNotificationsPlugin();
+
+  bool _initialized = false;
+
+  static const _channelId = 'aureus_reminders';
+  static const _channelName = 'Aureus Reminders';
+  static const _channelDescription =
+      'Due-date reminders and Aureus notifications';
+
+  bool get _supported => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+
+  Future<void> initialize() async {
+    if (_initialized || !_supported) return;
+
+    try {
+      tzdata.initializeTimeZones();
+      try {
+        tz.setLocalLocation(tz.getLocation(DateTime.now().timeZoneName));
+      } catch (_) {
+        tz.setLocalLocation(tz.UTC);
+      }
+
+      const androidSettings =
+          AndroidInitializationSettings('@mipmap/ic_launcher');
+      const iosSettings = DarwinInitializationSettings();
+      const settings = InitializationSettings(
+        android: androidSettings,
+        iOS: iosSettings,
+      );
+
+      await _plugin.initialize(settings);
+
+      const androidChannel = AndroidNotificationChannel(
+        _channelId,
+        _channelName,
+        description: _channelDescription,
+      );
+
+      // Split into an explicitly-typed local variable rather than one
+      // long chained `.resolvePlatformSpecificImplementation<T>()?.foo()`
+      // expression -- the generic call chained directly into `?.` on
+      // its own line was ambiguous enough to break parsing in the
+      // field, per Chat 12's follow-up fix.
+      final AndroidFlutterLocalNotificationsPlugin? androidPlugin = _plugin
+          .resolvePlatformSpecificImplementation
+              AndroidFlutterLocalNotificationsPlugin>();
+
+      if (androidPlugin != null) {
+        await androidPlugin.createNotificationChannel(androidChannel);
+      }
+
+      _initialized = true;
+    } catch (_) {
+      // Notifications degrade gracefully -- the rest of Aureus must
+      // never fail because this plugin couldn't initialize.
+    }
+  }
+
+  Future<bool> requestPermission() async {
+    if (!_supported) return false;
+
+    try {
+      final AndroidFlutterLocalNotificationsPlugin? androidImpl = _plugin
+          .resolvePlatformSpecificImplementation
+              AndroidFlutterLocalNotificationsPlugin>();
+
+      if (androidImpl != null) {
+        final granted = await androidImpl.requestNotificationsPermission();
+        return granted ?? false;
+      }
+
+      final IOSFlutterLocalNotificationsPlugin? iosImpl = _plugin
+          .resolvePlatformSpecificImplementation
+              IOSFlutterLocalNotificationsPlugin>();
+
+      if (iosImpl != null) {
+        final granted = await iosImpl.requestPermissions(
+          alert: true,
+          badge: true,
+          sound: true,
+        );
+        return granted ?? false;
+      }
+
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Stable ids are derived from a string key (e.g. a Task's UUID) via
+  /// hashing, so scheduling the "same" reminder twice (e.g. editing a
+  /// due date) naturally replaces rather than duplicates it.
+  int idFor(String key) => key.hashCode & 0x7fffffff;
+
+  Future<void> schedule({
+    required String key,
+    required String title,
+    required String body,
+    required DateTime scheduledAt,
+    DateTimeComponents? matchDateTimeComponents,
+  }) async {
+    if (!_supported || !_initialized) return;
+    if (matchDateTimeComponents == null &&
+        scheduledAt.isBefore(DateTime.now())) {
+      return;
+    }
+
+    try {
+      await _plugin.zonedSchedule(
+        idFor(key),
+        title,
+        body,
+        tz.TZDateTime.from(scheduledAt, tz.local),
+        const NotificationDetails(
+          android: AndroidNotificationDetails(
+            _channelId,
+            _channelName,
+            channelDescription: _channelDescription,
+          ),
+          iOS: DarwinNotificationDetails(),
+        ),
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+        matchDateTimeComponents: matchDateTimeComponents,
+      );
+    } catch (_) {
+      // Scheduling failures (e.g. permission denied) never block the
+      // underlying Task/Event/Reminder write that triggered this call.
+    }
+  }
+
+  Future<void> cancel(String key) async {
+    if (!_supported) return;
+    try {
+      await _plugin.cancel(idFor(key));
+    } catch (_) {}
+  }
+
+  Future<void> cancelAll() async {
+    if (!_supported) return;
+    try {
+      await _plugin.cancelAll();
+    } catch (_) {}
+  }
+}
 
 ============================================================
 FILE: lib\core\theme\design_tokens\app_breakpoints.dart
@@ -11478,15 +11739,17 @@ import '../../../core/database/app_database.dart';
 import '../../../shared/constants/activity_constants.dart';
 import '../../../shared/providers/academic_provider.dart';
 import '../../../shared/providers/activity_provider.dart';
+import '../../../shared/providers/notification_provider.dart';
 
 final academicControllerProvider = Provider<AcademicController>((ref) {
   return AcademicController(ref);
 });
 
 /// Academic OS controller. Coordinates Institution/Course writes (Chat
-/// 06) and, as of Chat 07, AcademicEvent writes -- Timetable,
-/// Assignments/Exams, and completion toggles all funnel through here,
-/// mirroring the Task/Finance/Documents controllers already established.
+/// 06) and AcademicEvent writes (Chat 07). As of Chat 12, also keeps
+/// the shared Reminders table and local notifications in sync with
+/// each event's start time -- Assignment/Exam types get a day's lead
+/// time (see _leadTimeFor()).
 class AcademicController {
   AcademicController(this.ref);
 
@@ -11551,15 +11814,13 @@ class AcademicController {
     ref.invalidate(institutionsProvider);
   }
 
-  /// Deleting an institution never deletes its courses -- they return
-  /// to "No Institution", mirroring the Documents OS folder pattern.
   Future<void> deleteInstitution(Institution institution) async {
     await ref
         .read(academicRepositoryProvider)
         .clearInstitution(institution.id);
-    await ref.read(academicRepositoryProvider).deleteInstitution(
-          institution.id,
-        );
+    await ref
+        .read(academicRepositoryProvider)
+        .deleteInstitution(institution.id);
 
     await logActivity(
       ref,
@@ -11709,6 +11970,14 @@ class AcademicController {
       message: "$type '$trimmed' scheduled",
     );
 
+    await _syncReminder(
+      eventId: id,
+      title: trimmed,
+      type: type,
+      completed: false,
+      startTime: startTime,
+    );
+
     _refreshEvents();
   }
 
@@ -11744,6 +12013,14 @@ class AcademicController {
       message: "$type '$trimmed' updated",
     );
 
+    await _syncReminder(
+      eventId: event.id,
+      title: trimmed,
+      type: type,
+      completed: event.completed,
+      startTime: startTime,
+    );
+
     _refreshEvents();
   }
 
@@ -11757,6 +12034,14 @@ class AcademicController {
       action: ActivityActions.academicEventDeleted,
       message: "${event.type} '${event.title}' deleted",
     );
+
+    await ref.read(reminderRepositoryProvider).deleteForEntity(
+          entityType: EntityTypes.academicEvent,
+          entityId: event.id,
+        );
+    await ref
+        .read(notificationSchedulerProvider)
+        .cancelAcademicEventReminder(event.id);
 
     _refreshEvents();
   }
@@ -11781,7 +12066,75 @@ class AcademicController {
           : "${event.type} '${event.title}' reopened",
     );
 
+    await _syncReminder(
+      eventId: event.id,
+      title: event.title,
+      type: event.type,
+      completed: updated.completed,
+      startTime: event.startTime,
+    );
+
     _refreshEvents();
+  }
+
+  Duration _leadTimeFor(String type) {
+    return (type == 'ASSIGNMENT' || type == 'EXAM')
+        ? const Duration(hours: 24)
+        : Duration.zero;
+  }
+
+  Future<void> _syncReminder({
+    required String eventId,
+    required String title,
+    required String type,
+    required bool completed,
+    required DateTime startTime,
+  }) async {
+    final reminderRepo = ref.read(reminderRepositoryProvider);
+    final existing = await reminderRepo.findForEntity(
+      entityType: EntityTypes.academicEvent,
+      entityId: eventId,
+    );
+
+    final remindAt = startTime.subtract(_leadTimeFor(type));
+
+    if (completed) {
+      if (existing != null) {
+        await reminderRepo.deleteReminder(existing.id);
+      }
+    } else if (existing != null) {
+      await reminderRepo.updateReminder(
+        existing.copyWith(
+          title: title,
+          remindAt: remindAt,
+          completed: false,
+          updatedAt: DateTime.now(),
+        ),
+      );
+    } else {
+      final now = DateTime.now();
+      await reminderRepo.insertReminder(
+        RemindersCompanion.insert(
+          id: _uuid.v4(),
+          title: title,
+          entityType: EntityTypes.academicEvent,
+          entityId: eventId,
+          remindAt: remindAt,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+    }
+
+    await ref
+        .read(notificationSchedulerProvider)
+        .scheduleAcademicEventReminder(
+          eventId: eventId,
+          title: title,
+          type: type,
+          completed: completed,
+          startTime: startTime,
+        );
   }
 
   void _refreshCourses() {
@@ -11805,6 +12158,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/theme/design_tokens/app_spacing.dart';
 import '../../../shared/providers/academic_provider.dart';
+import '../../../shared/providers/preference_provider.dart';
+import '../../../shared/utils/compact_layout.dart';
+import '../../dashboard/widgets/aureus_header.dart';
 import '../components/academic_event_list.dart';
 import '../components/course_list.dart';
 import '../components/degree_progress_panel.dart';
@@ -11814,10 +12170,6 @@ import '../widgets/academic_event_form_dialog.dart';
 import '../widgets/course_form_dialog.dart';
 import '../widgets/institution_form_dialog.dart';
 
-/// Academic OS page. Chat 06 built Institutions/Courses (the "Courses"
-/// tab below). Chat 07 adds Timetable, Assignments & Exams, and a
-/// simplified Progress view -- all reading from AcademicEvents for the
-/// first time.
 class AcademicPage extends ConsumerStatefulWidget {
   const AcademicPage({super.key});
 
@@ -11981,6 +12333,7 @@ class _AcademicPageState extends ConsumerState<AcademicPage>
     final selectedInstitutionId = ref.watch(selectedInstitutionProvider);
     final allEvents = ref.watch(sortedAcademicEventsProvider);
     final assignmentsAndExams = ref.watch(assignmentsAndExamsProvider);
+    final compactMode = ref.watch(compactModeProvider);
     final allCourses = ref.watch(coursesProvider).maybeWhen(
           data: (value) => value,
           orElse: () => const <Course>[],
@@ -11995,8 +12348,8 @@ class _AcademicPageState extends ConsumerState<AcademicPage>
     final action = _primaryAction();
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Academic'),
+      appBar: AureusHeader(
+        title: 'Academic',
         bottom: TabBar(
           controller: _tabController,
           tabs: const [
@@ -12019,7 +12372,7 @@ class _AcademicPageState extends ConsumerState<AcademicPage>
         children: [
           // ---------------- Courses ----------------
           Padding(
-            padding: const EdgeInsets.all(AppSpacing.lg),
+            padding: pagePadding(compact: compactMode),
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final isWide = constraints.maxWidth >= 900;
@@ -12089,7 +12442,7 @@ class _AcademicPageState extends ConsumerState<AcademicPage>
           ),
           // ---------------- Timetable ----------------
           Padding(
-            padding: const EdgeInsets.all(AppSpacing.lg),
+            padding: pagePadding(compact: compactMode),
             child: AcademicEventList(
               events: allEvents,
               courseNameFor: courseNameFor,
@@ -12107,7 +12460,7 @@ class _AcademicPageState extends ConsumerState<AcademicPage>
           ),
           // ---------------- Assignments & Exams ----------------
           Padding(
-            padding: const EdgeInsets.all(AppSpacing.lg),
+            padding: pagePadding(compact: compactMode),
             child: AcademicEventList(
               events: assignmentsAndExams,
               courseNameFor: courseNameFor,
@@ -12124,9 +12477,9 @@ class _AcademicPageState extends ConsumerState<AcademicPage>
             ),
           ),
           // ---------------- Progress ----------------
-          const Padding(
-            padding: EdgeInsets.all(AppSpacing.lg),
-            child: DegreeProgressPanel(),
+          Padding(
+            padding: pagePadding(compact: compactMode),
+            child: const DegreeProgressPanel(),
           ),
         ],
       ),
@@ -12888,64 +13241,6 @@ class DashboardGrid extends ConsumerWidget {
 }
 
 ============================================================
-FILE: lib\features\dashboard\components\dashboard_header.dart
-============================================================
-
-import 'package:flutter/material.dart';
-
-import '../../../core/theme/design_tokens/app_spacing.dart';
-import '../../../core/theme/design_tokens/app_typography.dart';
-
-class DashboardHeader extends StatelessWidget {
-  const DashboardHeader({
-    super.key,
-    required this.title,
-    this.subtitle,
-    this.trailing,
-  });
-
-  final String title;
-  final String? subtitle;
-  final Widget? trailing;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.lg,
-        vertical: AppSpacing.md,
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: AppTypography.textTheme.headlineMedium,
-                ),
-                if (subtitle != null) ...[
-                  const SizedBox(height: AppSpacing.xs),
-                  Text(
-                    subtitle!,
-                    style: AppTypography.textTheme.bodyMedium,
-                  ),
-                ],
-              ],
-            ),
-          ),
-          if (trailing != null) ...[
-            trailing!,
-        ],
-        ],
-      ),
-    );
-  }
-}
-
-============================================================
 FILE: lib\features\dashboard\components\recent_activity_widget.dart
 ============================================================
 
@@ -13150,38 +13445,26 @@ FILE: lib\features\dashboard\layouts\dashboard_layout.dart
 ============================================================
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/theme/design_tokens/app_spacing.dart';
+import '../../../shared/providers/preference_provider.dart';
+import '../../../shared/utils/compact_layout.dart';
 import '../components/dashboard_grid.dart';
-import '../components/dashboard_header.dart';
 
-class DashboardLayout extends StatelessWidget {
-  const DashboardLayout({
-    super.key,
-  });
+/// Chat 12: no longer renders its own DashboardHeader -- the greeting
+/// now lives in AureusHeader, shared with every other page.
+class DashboardLayout extends ConsumerWidget {
+  const DashboardLayout({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final compact = ref.watch(compactModeProvider);
+
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(
-        AppSpacing.lg,
-      ),
-      child: Column(
-        crossAxisAlignment:
-            CrossAxisAlignment.start,
-        children: const [
-          DashboardHeader(
-            title: 'Dashboard',
-            subtitle:
-                'Welcome back to Aureus.',
-          ),
-
-          SizedBox(
-            height: AppSpacing.xl,
-          ),
-
-          DashboardGrid(),
-        ],
+      padding: pagePadding(compact: compact),
+      child: const Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [DashboardGrid()],
       ),
     );
   }
@@ -13194,13 +13477,173 @@ FILE: lib\features\dashboard\pages\dashboard_page.dart
 import 'package:flutter/material.dart';
 
 import '../layouts/dashboard_layout.dart';
+import '../widgets/aureus_header.dart';
 
 class DashboardPage extends StatelessWidget {
   const DashboardPage({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return const DashboardLayout();
+    return Scaffold(
+      appBar: const AureusHeader(title: 'Dashboard', showGreeting: true),
+      body: const DashboardLayout(),
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\dashboard\widgets\app_bottom_nav.dart
+============================================================
+
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import 'app_shell.dart';
+
+/// Mobile bottom navigation (Chat 11 responsive audit).
+///
+/// Shows the three highest-priority destinations plus a "More"
+/// destination that opens a bottom sheet listing the rest. Matches the
+/// frozen Responsive Layout System spec's mobile pattern: bottom nav +
+/// overflow for secondary modules, rather than cramming all six
+/// top-level sections into one bar.
+class AppBottomNav extends StatelessWidget {
+  const AppBottomNav({
+    super.key,
+    required this.location,
+    required this.primaryItems,
+    required this.overflowItems,
+  });
+
+  final String location;
+  final List<NavItem> primaryItems;
+  final List<NavItem> overflowItems;
+
+  bool get _isOverflowActive =>
+      overflowItems.any((item) => item.path == location);
+
+  void _openOverflow(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: overflowItems.map((item) {
+              final selected = item.path == location;
+              return ListTile(
+                leading: Icon(selected ? item.selectedIcon : item.icon),
+                title: Text(item.label),
+                selected: selected,
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  context.go(item.path);
+                },
+              );
+            }).toList(),
+          ),
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final activeIndex =
+        primaryItems.indexWhere((item) => item.path == location);
+
+    final destinations = [
+      ...primaryItems.map(
+        (item) => NavigationDestination(
+          icon: Icon(item.icon),
+          selectedIcon: Icon(item.selectedIcon),
+          label: item.label,
+        ),
+      ),
+      const NavigationDestination(
+        icon: Icon(Icons.more_horiz),
+        label: 'More',
+      ),
+    ];
+
+    // If the active route lives in the overflow set, land the
+    // NavigationBar's selection on the "More" slot so it visibly
+    // highlights, rather than defaulting to index 0.
+    final selectedIndex = activeIndex >= 0
+        ? activeIndex
+        : (_isOverflowActive ? primaryItems.length : 0);
+
+    return NavigationBar(
+      selectedIndex: selectedIndex,
+      destinations: destinations,
+      onDestinationSelected: (index) {
+        if (index == primaryItems.length) {
+          _openOverflow(context);
+          return;
+        }
+        context.go(primaryItems[index].path);
+      },
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\dashboard\widgets\app_nav_drawer.dart
+============================================================
+
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import 'app_shell.dart';
+
+/// Tablet navigation drawer (Chat 11 responsive audit).
+///
+/// Implements the frozen Responsive Layout System's tablet pattern:
+/// sidebar hidden by default, opened via the standard Material
+/// left-edge swipe gesture (no outer AppBar exists at this breakpoint
+/// to host a visible menu icon -- see AppShell's doc comment), and
+/// closes automatically once a selection is made.
+class AppNavDrawer extends StatelessWidget {
+  const AppNavDrawer({
+    super.key,
+    required this.location,
+    required this.items,
+  });
+
+  final String location;
+  final List<NavItem> items;
+
+  @override
+  Widget build(BuildContext context) {
+    return Drawer(
+      child: SafeArea(
+        child: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 20, 16, 12),
+              child: Text(
+                'Aureus',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+              ),
+            ),
+            const Divider(height: 1),
+            ...items.map((item) {
+              final selected = item.path == location;
+              return ListTile(
+                leading: Icon(selected ? item.selectedIcon : item.icon),
+                title: Text(item.label),
+                selected: selected,
+                onTap: () {
+                  Navigator.pop(context);
+                  context.go(item.path);
+                },
+              );
+            }),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -13211,7 +13654,10 @@ FILE: lib\features\dashboard\widgets\app_shell.dart
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/theme/design_tokens/app_breakpoints.dart';
 import '../../../core/theme/design_tokens/app_colors.dart';
+import 'app_bottom_nav.dart';
+import 'app_nav_drawer.dart';
 import 'app_sidebar.dart';
 
 class NavItem {
@@ -13267,39 +13713,118 @@ const List<NavItem> aureusNavItems = [
   ),
 ];
 
-class AppShell extends StatelessWidget {
+/// Mobile bottom nav shows these paths; everything else lives behind
+/// "More".
+const List<String> _mobilePrimaryPaths = ['/', '/tasks', '/finance'];
+
+/// Exposes the tablet breakpoint's outer Scaffold key to AureusHeader
+/// so it can open the nav drawer despite living inside a *different*,
+/// inner Scaffold (each feature page still owns its own Scaffold for
+/// its AppBar/body -- see AureusHeader's doc comment). Desktop and
+/// mobile always pass null here, since neither breakpoint has a
+/// drawer to open.
+class AppShellScaffoldScope extends InheritedWidget {
+  const AppShellScaffoldScope({
+    super.key,
+    required this.scaffoldKey,
+    required super.child,
+  });
+
+  final GlobalKey<ScaffoldState>? scaffoldKey;
+
+  static GlobalKey<ScaffoldState>? maybeOf(BuildContext context) {
+    final scope =
+        context.dependOnInheritedWidgetOfExactType<AppShellScaffoldScope>();
+    return scope?.scaffoldKey;
+  }
+
+  @override
+  bool updateShouldNotify(AppShellScaffoldScope oldWidget) =>
+      oldWidget.scaffoldKey != scaffoldKey;
+}
+
+/// Responsive app shell (Chat 11 audit, header revisited Chat 12).
+///
+/// Three breakpoint-driven layouts, matching the frozen Responsive
+/// Layout System spec. As of Chat 12, every feature page uses
+/// AureusHeader as its own Scaffold's `appBar` instead of a plain
+/// AppBar (the "Option B" decision) -- AppShell itself still adds no
+/// shell-level AppBar, it only supplies the drawer key on tablet so
+/// AureusHeader can render a working hamburger icon despite the
+/// nested-Scaffold structure.
+class AppShell extends StatefulWidget {
   const AppShell({super.key, required this.location, required this.child});
 
   final String location;
   final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    final selectedIndex = aureusNavItems.indexWhere(
-      (item) => item.path == location,
-    );
+  State<AppShell> createState() => _AppShellState();
+}
 
+class _AppShellState extends State<AppShell> {
+  // Lives on State (not rebuilt fresh every build like a local
+  // GlobalKey would be) so the drawer's open/close identity stays
+  // stable across route changes.
+  final _tabletScaffoldKey = GlobalKey<ScaffoldState>();
+
+  @override
+  Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final pageColor = isDark ? AppColors.pageDark : AppColors.pageLight;
+
+    if (AureusBreakpoints.isDesktop(context)) {
+      final selectedIndex =
+          aureusNavItems.indexWhere((item) => item.path == widget.location);
+
+      return Scaffold(
+        body: Row(
+          children: [
+            AppSidebar(
+              selectedIndex: selectedIndex < 0 ? 0 : selectedIndex,
+              items: aureusNavItems,
+              onSelected: (index) => context.go(aureusNavItems[index].path),
+            ),
+            const VerticalDivider(width: 1),
+            Expanded(
+              child: AppShellScaffoldScope(
+                scaffoldKey: null,
+                child: Container(color: pageColor, child: widget.child),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (AureusBreakpoints.isTablet(context)) {
+      return Scaffold(
+        key: _tabletScaffoldKey,
+        drawer:
+            AppNavDrawer(location: widget.location, items: aureusNavItems),
+        body: AppShellScaffoldScope(
+          scaffoldKey: _tabletScaffoldKey,
+          child: Container(color: pageColor, child: widget.child),
+        ),
+      );
+    }
+
+    final primaryItems = aureusNavItems
+        .where((item) => _mobilePrimaryPaths.contains(item.path))
+        .toList();
+    final overflowItems = aureusNavItems
+        .where((item) => !_mobilePrimaryPaths.contains(item.path))
+        .toList();
 
     return Scaffold(
-      body: Row(
-        children: [
-          AppSidebar(
-            selectedIndex: selectedIndex < 0 ? 0 : selectedIndex,
-            items: aureusNavItems,
-            onSelected: (index) => context.go(aureusNavItems[index].path),
-          ),
-          const VerticalDivider(width: 1),
-          // Chat 10: page content now sits at Level 1 (pageDark/pageLight),
-          // visually distinct from the Level 0 shell background behind the
-          // sidebar and the Level 2 cards inside it.
-          Expanded(
-            child: Container(
-              color: isDark ? AppColors.pageDark : AppColors.pageLight,
-              child: child,
-            ),
-          ),
-        ],
+      body: AppShellScaffoldScope(
+        scaffoldKey: null,
+        child: Container(color: pageColor, child: widget.child),
+      ),
+      bottomNavigationBar: AppBottomNav(
+        location: widget.location,
+        primaryItems: primaryItems,
+        overflowItems: overflowItems,
       ),
     );
   }
@@ -13340,6 +13865,111 @@ class AppSidebar extends StatelessWidget {
             ),
           )
           .toList(),
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\dashboard\widgets\aureus_header.dart
+============================================================
+
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../core/theme/design_tokens/app_colors.dart';
+import '../../../core/theme/design_tokens/app_spacing.dart';
+import '../../../shared/providers/greeting_provider.dart';
+import '../../../shared/providers/preference_provider.dart';
+import 'app_shell.dart';
+
+/// Shared top bar used by every feature page instead of a page-owned
+/// plain AppBar (Chat 12 "Option B" decision -- see AppShell's doc
+/// comment for why AppShell itself still adds no shell-level AppBar).
+///
+/// Carries: an optional tablet hamburger icon (via
+/// AppShellScaffoldScope -- the drawer lives on a *different* Scaffold
+/// than the one this AppBar sits in, since each page still owns its
+/// own Scaffold), the page title (or a rotating greeting, Dashboard
+/// only), any page-specific actions, and a persistent avatar that
+/// navigates to Settings.
+class AureusHeader extends StatelessWidget implements PreferredSizeWidget {
+  const AureusHeader({
+    super.key,
+    required this.title,
+    this.actions,
+    this.bottom,
+    this.showGreeting = false,
+  });
+
+  final String title;
+  final List<Widget>? actions;
+  final PreferredSizeWidget? bottom;
+
+  /// Only Dashboard sets this. Every other page keeps its module name
+  /// as the title -- the greeting is a "home" moment, not repeated
+  /// everywhere.
+  final bool showGreeting;
+
+  @override
+  Size get preferredSize =>
+      Size.fromHeight(kToolbarHeight + (bottom?.preferredSize.height ?? 0));
+
+  @override
+  Widget build(BuildContext context) {
+    final scaffoldKey = AppShellScaffoldScope.maybeOf(context);
+
+    return Consumer(
+      builder: (context, ref, _) {
+        final greeting = ref.watch(greetingProvider);
+        final photoPath = ref.watch(profilePhotoPathProvider);
+        final hasPhoto = photoPath != null && File(photoPath).existsSync();
+
+        return AppBar(
+          automaticallyImplyLeading: false,
+          leading: scaffoldKey != null
+              ? IconButton(
+                  icon: const Icon(Icons.menu),
+                  tooltip: 'Open navigation',
+                  onPressed: () => scaffoldKey.currentState?.openDrawer(),
+                )
+              : null,
+          title: Text(showGreeting ? greeting : title),
+          actions: [
+            ...?actions,
+            Padding(
+              padding: const EdgeInsets.only(
+                left: AppSpacing.xs,
+                right: AppSpacing.sm,
+              ),
+              child: Tooltip(
+                message: 'Settings',
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () => context.go('/settings'),
+                  child: CircleAvatar(
+                    radius: 16,
+                    backgroundColor:
+                        AppColors.primary.withValues(alpha: 0.12),
+                    backgroundImage:
+                        hasPhoto ? FileImage(File(photoPath)) : null,
+                    child: hasPhoto
+                        ? null
+                        : const Icon(
+                            Icons.person_outline,
+                            size: 18,
+                            color: AppColors.primary,
+                          ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+          bottom: bottom,
+        );
+      },
     );
   }
 }
@@ -14173,6 +14803,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/theme/design_tokens/app_spacing.dart';
 import '../../../shared/providers/folder_provider.dart';
+import '../../../shared/providers/preference_provider.dart';
+import '../../../shared/utils/compact_layout.dart';
+import '../../dashboard/widgets/aureus_header.dart';
 import '../components/document_list.dart';
 import '../components/documents_toolbar.dart';
 import '../components/folder_list.dart';
@@ -14256,7 +14889,7 @@ class DocumentsPage extends ConsumerWidget {
           title: const Text('Delete Folder'),
           content: Text(
             'Delete "${folder.name}"?\n\n'
-            'Documents inside will move back to All Documents Ã¢â‚¬â€ nothing '
+            'Documents inside will move back to All Documents -- nothing '
             'is deleted.',
           ),
           actions: [
@@ -14304,10 +14937,11 @@ class DocumentsPage extends ConsumerWidget {
     final documents = ref.watch(filteredDocumentsProvider);
     final foldersAsync = ref.watch(foldersProvider);
     final selectedFolderId = ref.watch(selectedFolderProvider);
+    final compactMode = ref.watch(compactModeProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Documents'),
+      appBar: AureusHeader(
+        title: 'Documents',
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 16),
@@ -14320,7 +14954,7 @@ class DocumentsPage extends ConsumerWidget {
         ],
       ),
       body: Padding(
-        padding: const EdgeInsets.all(AppSpacing.lg),
+        padding: pagePadding(compact: compactMode),
         child: LayoutBuilder(
           builder: (context, constraints) {
             final isWide = constraints.maxWidth >= 900;
@@ -15200,14 +15834,24 @@ class TransactionCard extends StatelessWidget {
               ),
           ],
         ),
+        // Chat 11 fix: the amount used to sit in a plain Row next to
+        // the overflow menu with no way to shrink -- on a narrow phone
+        // a long amount could push past the trailing slot's width and
+        // trigger the classic RenderFlex overflow warning. Wrapping it
+        // in Flexible lets it ellipsize instead of overflowing.
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              '${_isIncome ? '+' : ''}${transaction.amount.toStringAsFixed(2)}',
-              style: theme.textTheme.titleMedium?.copyWith(
-                color: amountColor,
-                fontWeight: FontWeight.w700,
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 90),
+              child: Text(
+                '${_isIncome ? '+' : ''}${transaction.amount.toStringAsFixed(2)}',
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.right,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  color: amountColor,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
             PopupMenuButton<String>(
@@ -15267,12 +15911,22 @@ class TransactionList extends StatelessWidget {
     required this.accountNameFor,
     required this.onEdit,
     required this.onDelete,
+    this.shrinkWrap = false,
+    this.physics,
   });
 
   final List<Transaction> transactions;
   final String Function(String accountId) accountNameFor;
   final ValueChanged<Transaction> onEdit;
   final ValueChanged<Transaction> onDelete;
+
+  /// Chat 11 fix: Finance's mobile layout now stacks everything (accounts,
+  /// summary cards, toolbar, list) into a single page-level scroll view
+  /// instead of forcing this list into an arbitrary fixed-height box.
+  /// shrinkWrap + a non-scrolling physics lets it size to its content
+  /// while the outer SingleChildScrollView owns the actual scrolling.
+  final bool shrinkWrap;
+  final ScrollPhysics? physics;
 
   @override
   Widget build(BuildContext context) {
@@ -15295,6 +15949,8 @@ class TransactionList extends StatelessWidget {
     }
 
     return ListView.builder(
+      shrinkWrap: shrinkWrap,
+      physics: physics,
       itemCount: transactions.length,
       itemBuilder: (context, index) {
         final transaction = transactions[index];
@@ -15550,8 +16206,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../core/theme/design_tokens/app_breakpoints.dart';
 import '../../../core/theme/design_tokens/app_spacing.dart';
 import '../../../shared/providers/finance_provider.dart';
+import '../../../shared/providers/preference_provider.dart';
+import '../../../shared/utils/compact_layout.dart';
+import '../../dashboard/widgets/aureus_header.dart';
 import '../components/account_list.dart';
 import '../components/finance_summary_cards.dart';
 import '../components/finance_toolbar.dart';
@@ -15634,9 +16294,7 @@ class FinancePage extends ConsumerWidget {
 
     if (confirm != true) return;
 
-    await ref
-        .read(financeControllerProvider)
-        .deleteTransaction(transaction);
+    await ref.read(financeControllerProvider).deleteTransaction(transaction);
 
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -15645,44 +16303,75 @@ class FinancePage extends ConsumerWidget {
     }
   }
 
+  List<Widget> _actions(BuildContext context) {
+    final compact = !AureusBreakpoints.isDesktop(context) &&
+        !AureusBreakpoints.isTablet(context);
+
+    if (!compact) {
+      return [
+        Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: IconButton(
+            onPressed: () => CategoryManagerDialog.show(context),
+            icon: const Icon(Icons.sell_outlined),
+            tooltip: 'Manage Categories',
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: OutlinedButton.icon(
+            onPressed: () => AccountFormDialog.show(context),
+            icon: const Icon(Icons.add),
+            label: const Text('Add Account'),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(right: 16),
+          child: FilledButton.icon(
+            onPressed: () => TransactionFormDialog.show(context),
+            icon: const Icon(Icons.add),
+            label: const Text('Add Transaction'),
+          ),
+        ),
+      ];
+    }
+
+    return [
+      IconButton(
+        onPressed: () => CategoryManagerDialog.show(context),
+        icon: const Icon(Icons.sell_outlined),
+        tooltip: 'Manage Categories',
+      ),
+      IconButton(
+        onPressed: () => AccountFormDialog.show(context),
+        icon: const Icon(Icons.add_card_outlined),
+        tooltip: 'Add Account',
+      ),
+      Padding(
+        padding: const EdgeInsets.only(right: 4),
+        child: IconButton(
+          onPressed: () => TransactionFormDialog.show(context),
+          icon: const Icon(Icons.add),
+          tooltip: 'Add Transaction',
+        ),
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final accountsAsync = ref.watch(accountsProvider);
     final transactions = ref.watch(filteredTransactionsProvider);
     final selectedAccountId = ref.watch(selectedAccountProvider);
+    final compactMode = ref.watch(compactModeProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Finance'),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: IconButton(
-              onPressed: () => CategoryManagerDialog.show(context),
-              icon: const Icon(Icons.sell_outlined),
-              tooltip: 'Manage Categories',
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: OutlinedButton.icon(
-              onPressed: () => AccountFormDialog.show(context),
-              icon: const Icon(Icons.add),
-              label: const Text('Add Account'),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(right: 16),
-            child: FilledButton.icon(
-              onPressed: () => TransactionFormDialog.show(context),
-              icon: const Icon(Icons.add),
-              label: const Text('Add Transaction'),
-            ),
-          ),
-        ],
+      appBar: AureusHeader(
+        title: 'Finance',
+        actions: _actions(context),
       ),
       body: Padding(
-        padding: const EdgeInsets.all(AppSpacing.lg),
+        padding: pagePadding(compact: compactMode),
         child: LayoutBuilder(
           builder: (context, constraints) {
             final isWide = constraints.maxWidth >= 900;
@@ -15691,18 +16380,53 @@ class FinancePage extends ConsumerWidget {
               data: (accounts) => AccountList(
                 accounts: accounts,
                 selectedAccountId: selectedAccountId,
-                onSelect: (id) => ref
-                    .read(selectedAccountProvider.notifier)
-                    .select(id),
+                onSelect: (id) =>
+                    ref.read(selectedAccountProvider.notifier).select(id),
                 onEdit: (account) =>
                     AccountFormDialog.show(context, account: account),
-                onDelete: (account) =>
-                    _deleteAccount(context, ref, account),
+                onDelete: (account) => _deleteAccount(context, ref, account),
               ),
-              loading: () =>
-                  const Center(child: CircularProgressIndicator()),
+              loading: () => const Center(child: CircularProgressIndicator()),
               error: (error, _) => Center(child: Text(error.toString())),
             );
+
+            String nameFor(List<Account> accounts, String id) {
+              final match = accounts.where((a) => a.id == id).toList();
+              return match.isEmpty ? 'Unknown Account' : match.first.name;
+            }
+
+            if (!isWide) {
+              return SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const FinanceToolbar(),
+                    const SizedBox(height: AppSpacing.lg),
+                    const FinanceSummaryCards(),
+                    const SizedBox(height: AppSpacing.lg),
+                    accountsPanel,
+                    const SizedBox(height: AppSpacing.md),
+                    accountsAsync.when(
+                      data: (accounts) => TransactionList(
+                        transactions: transactions,
+                        accountNameFor: (id) => nameFor(accounts, id),
+                        onEdit: (t) => TransactionFormDialog.show(
+                          context,
+                          transaction: t,
+                        ),
+                        onDelete: (t) => _deleteTransaction(context, ref, t),
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                      ),
+                      loading: () =>
+                          const Center(child: CircularProgressIndicator()),
+                      error: (error, _) =>
+                          Center(child: Text(error.toString())),
+                    ),
+                  ],
+                ),
+              );
+            }
 
             final transactionsPanel = Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -15713,51 +16437,20 @@ class FinancePage extends ConsumerWidget {
                 const SizedBox(height: AppSpacing.md),
                 Expanded(
                   child: accountsAsync.when(
-                    data: (accounts) {
-                      String nameFor(String id) {
-                        final match =
-                            accounts.where((a) => a.id == id).toList();
-                        return match.isEmpty
-                            ? 'Unknown Account'
-                            : match.first.name;
-                      }
-
-                      return TransactionList(
-                        transactions: transactions,
-                        accountNameFor: nameFor,
-                        onEdit: (t) => TransactionFormDialog.show(
-                          context,
-                          transaction: t,
-                        ),
-                        onDelete: (t) =>
-                            _deleteTransaction(context, ref, t),
-                      );
-                    },
-                    loading: () => const Center(
-                      child: CircularProgressIndicator(),
+                    data: (accounts) => TransactionList(
+                      transactions: transactions,
+                      accountNameFor: (id) => nameFor(accounts, id),
+                      onEdit: (t) =>
+                          TransactionFormDialog.show(context, transaction: t),
+                      onDelete: (t) => _deleteTransaction(context, ref, t),
                     ),
-                    error: (error, _) =>
-                        Center(child: Text(error.toString())),
+                    loading: () =>
+                        const Center(child: CircularProgressIndicator()),
+                    error: (error, _) => Center(child: Text(error.toString())),
                   ),
                 ),
               ],
             );
-
-            if (!isWide) {
-              return SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    accountsPanel,
-                    const SizedBox(height: AppSpacing.lg),
-                    SizedBox(
-                      height: 600,
-                      child: transactionsPanel,
-                    ),
-                  ],
-                ),
-              );
-            }
 
             return Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -16471,6 +17164,523 @@ class _TransactionFormDialogState
 }
 
 ============================================================
+FILE: lib\features\onboarding\models\onboarding_step_data.dart
+============================================================
+
+import 'package:flutter/material.dart';
+
+class OnboardingStepData {
+  const OnboardingStepData({
+    required this.icon,
+    required this.title,
+    required this.description,
+    this.actionLabel,
+    this.actionPath,
+  });
+
+  final IconData icon;
+  final String title;
+  final String description;
+
+  /// If set, shows a secondary button that jumps straight to that
+  /// feature page once onboarding finishes -- the "guided setup"
+  /// pattern from the frozen Dashboard spec's Empty Dashboard behaviour.
+  final String? actionLabel;
+  final String? actionPath;
+}
+
+============================================================
+FILE: lib\features\onboarding\pages\onboarding_page.dart
+============================================================
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../core/theme/design_tokens/app_colors.dart';
+import '../../../core/theme/design_tokens/app_spacing.dart';
+import '../../../shared/providers/preference_provider.dart';
+import '../models/onboarding_step_data.dart';
+
+/// First-run onboarding wizard (Chat 11).
+///
+/// Shown once, gated by a redirect in appRouterProvider that checks
+/// PreferenceRepository.getHasCompletedOnboarding(). Deliberately
+/// doesn't try to auto-open creation dialogs on other pages -- each
+/// action button just navigates there and lets the existing page UI
+/// (already built in prior chats) handle creation, keeping this wizard
+/// decoupled from every module's dialog implementation.
+class OnboardingPage extends ConsumerStatefulWidget {
+  const OnboardingPage({super.key});
+
+  @override
+  ConsumerState<OnboardingPage> createState() => _OnboardingPageState();
+}
+
+class _OnboardingPageState extends ConsumerState<OnboardingPage> {
+  final _controller = PageController();
+  int _index = 0;
+
+  static const _steps = [
+    OnboardingStepData(
+      icon: Icons.auto_awesome_outlined,
+      title: 'Welcome to Aureus',
+      description:
+          'Your life, organized in one calm place. Tasks, finances, '
+          'academics, and documents -- all in a single workspace, '
+          'fully offline.',
+    ),
+    OnboardingStepData(
+      icon: Icons.dashboard_outlined,
+      title: 'One dashboard, everything in view',
+      description:
+          "Aureus never buries what matters. Open it and you'll "
+          'immediately see what deserves attention today.',
+    ),
+    OnboardingStepData(
+      icon: Icons.task_alt_outlined,
+      title: 'Start with a task',
+      description: 'Capture something you need to get done.',
+      actionLabel: 'Add my first task',
+      actionPath: '/tasks',
+    ),
+    OnboardingStepData(
+      icon: Icons.account_balance_wallet_outlined,
+      title: 'Track your money',
+      description: 'Add an account to start recording income and spending.',
+      actionLabel: 'Add my first account',
+      actionPath: '/finance',
+    ),
+    OnboardingStepData(
+      icon: Icons.school_outlined,
+      title: 'Keep your studies on track',
+      description: 'Add a course to build out your academic schedule.',
+      actionLabel: 'Add my first course',
+      actionPath: '/academic',
+    ),
+  ];
+
+  void _finish({String? redirectPath}) {
+    ref.read(preferenceRepositoryProvider).setHasCompletedOnboarding(true);
+    context.go(redirectPath ?? '/');
+  }
+
+  void _next() {
+    if (_index == _steps.length - 1) {
+      _finish();
+      return;
+    }
+    _controller.nextPage(
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOut,
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Scaffold(
+      backgroundColor:
+          isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
+      body: SafeArea(
+        child: Column(
+          children: [
+            Align(
+              alignment: Alignment.topRight,
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                child: TextButton(
+                  onPressed: () => _finish(),
+                  child: const Text('Skip'),
+                ),
+              ),
+            ),
+            Expanded(
+              child: PageView.builder(
+                controller: _controller,
+                itemCount: _steps.length,
+                onPageChanged: (value) => setState(() => _index = value),
+                itemBuilder: (context, index) {
+                  final step = _steps[index];
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.xxl,
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        CircleAvatar(
+                          radius: 48,
+                          backgroundColor:
+                              AppColors.primary.withValues(alpha: 0.12),
+                          child: Icon(
+                            step.icon,
+                            size: 48,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.xl),
+                        Text(
+                          step.title,
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.headlineMedium,
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        Text(
+                          step.description,
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodyLarge,
+                        ),
+                        if (step.actionLabel != null) ...[
+                          const SizedBox(height: AppSpacing.xl),
+                          OutlinedButton(
+                            onPressed: () =>
+                                _finish(redirectPath: step.actionPath),
+                            child: Text(step.actionLabel!),
+                          ),
+                        ],
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              child: Row(
+                children: [
+                  Row(
+                    children: List.generate(
+                      _steps.length,
+                      (dotIndex) => Container(
+                        margin: const EdgeInsets.only(right: 6),
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: dotIndex == _index
+                              ? AppColors.primary
+                              : AppColors.primary.withValues(alpha: 0.2),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  FilledButton(
+                    onPressed: _next,
+                    child: Text(
+                      _index == _steps.length - 1 ? 'Get Started' : 'Next',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\settings\components\backup_restore_section.dart
+============================================================
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/theme/design_tokens/app_spacing.dart';
+import '../controllers/backup_controller.dart';
+
+/// Full local export/import (Chat 12) -- lets a user move their entire
+/// Aureus install to a new device via a single .zip file. See
+/// BackupRepository's doc comment for exactly what is included, and
+/// why import requires a restart rather than a live data swap.
+class BackupRestoreSection extends ConsumerStatefulWidget {
+  const BackupRestoreSection({super.key});
+
+  @override
+  ConsumerState<BackupRestoreSection> createState() =>
+      _BackupRestoreSectionState();
+}
+
+class _BackupRestoreSectionState extends ConsumerState<BackupRestoreSection> {
+  bool _exporting = false;
+  bool _importing = false;
+
+  Future<void> _export() async {
+    setState(() => _exporting = true);
+
+    try {
+      final path = await ref.read(backupControllerProvider).exportBackup();
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            path == null ? 'Export cancelled.' : 'Backup saved to $path',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Unable to create backup: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
+  Future<void> _import() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Import Backup'),
+          content: const Text(
+            'This replaces your current tasks, finances, academic '
+            'records, documents, and settings with the contents of the '
+            'backup file. This cannot be undone.\n\n'
+            'Aureus must be restarted after import for the changes to '
+            'take effect.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Choose Backup File'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirm != true) return;
+
+    setState(() => _importing = true);
+
+    try {
+      final imported =
+          await ref.read(backupControllerProvider).importBackup();
+
+      if (!mounted) return;
+
+      if (imported) {
+        await showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (context) {
+            return AlertDialog(
+              title: const Text('Import Complete'),
+              content: const Text(
+                'Your data has been restored. Please close and reopen '
+                'Aureus now for the changes to take effect.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('OK'),
+                ),
+              ],
+            );
+          },
+        );
+      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Unable to import backup: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _importing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          children: [
+            OutlinedButton.icon(
+              onPressed: _exporting ? null : _export,
+              icon: _exporting
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.upload_file_outlined),
+              label: const Text('Export Backup'),
+            ),
+            OutlinedButton.icon(
+              onPressed: _importing ? null : _import,
+              icon: _importing
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.download_outlined),
+              label: const Text('Import Backup'),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          'Export creates a single file with everything Aureus stores '
+          'locally. Use it to move to a new device.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ],
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\settings\components\finance_reminder_settings.dart
+============================================================
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/theme/design_tokens/app_spacing.dart';
+import '../../../shared/providers/notification_provider.dart';
+import '../../../shared/providers/preference_provider.dart';
+
+const _weekdayLabels = {
+  DateTime.monday: 'Monday',
+  DateTime.tuesday: 'Tuesday',
+  DateTime.wednesday: 'Wednesday',
+  DateTime.thursday: 'Thursday',
+  DateTime.friday: 'Friday',
+  DateTime.saturday: 'Saturday',
+  DateTime.sunday: 'Sunday',
+};
+
+/// Weekly Finance reminder configuration (Chat 12). Persisted via
+/// PreferenceRepository; actual scheduling happens through
+/// NotificationScheduler -- see its doc comment for the Windows
+/// limitation this inherits.
+class FinanceReminderSettings extends ConsumerStatefulWidget {
+  const FinanceReminderSettings({super.key});
+
+  @override
+  ConsumerState<FinanceReminderSettings> createState() =>
+      _FinanceReminderSettingsState();
+}
+
+class _FinanceReminderSettingsState
+    extends ConsumerState<FinanceReminderSettings> {
+  Future<void> _apply() async {
+    final prefs = ref.read(preferenceRepositoryProvider);
+    if (prefs.getFinanceReminderEnabled()) {
+      await ref
+          .read(notificationSchedulerProvider)
+          .scheduleWeeklyFinanceReminder();
+    } else {
+      await ref
+          .read(notificationSchedulerProvider)
+          .cancelWeeklyFinanceReminder();
+    }
+  }
+
+  Future<void> _pickTime() async {
+    final prefs = ref.read(preferenceRepositoryProvider);
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(
+        hour: prefs.getFinanceReminderHour(),
+        minute: prefs.getFinanceReminderMinute(),
+      ),
+    );
+
+    if (picked == null) return;
+
+    await prefs.setFinanceReminderTime(picked.hour, picked.minute);
+    setState(() {});
+    await _apply();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final prefs = ref.watch(preferenceRepositoryProvider);
+    final enabled = prefs.getFinanceReminderEnabled();
+    final weekday = prefs.getFinanceReminderWeekday();
+    final hour = prefs.getFinanceReminderHour();
+    final minute = prefs.getFinanceReminderMinute();
+    final timeLabel = TimeOfDay(hour: hour, minute: minute).format(context);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Weekly Finance reminder'),
+          subtitle: const Text(
+            'A gentle nudge to log spending, once a week.',
+          ),
+          value: enabled,
+          onChanged: (value) async {
+            await prefs.setFinanceReminderEnabled(value);
+            setState(() {});
+            await _apply();
+          },
+        ),
+        if (enabled) ...[
+          const SizedBox(height: AppSpacing.xs),
+          Row(
+            children: [
+              Expanded(
+                child: DropdownButtonFormField<int>(
+                  initialValue: weekday,
+                  decoration: const InputDecoration(labelText: 'Day'),
+                  items: _weekdayLabels.entries
+                      .map(
+                        (entry) => DropdownMenuItem(
+                          value: entry.key,
+                          child: Text(entry.value),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) async {
+                    if (value == null) return;
+                    await prefs.setFinanceReminderWeekday(value);
+                    setState(() {});
+                    await _apply();
+                  },
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              OutlinedButton.icon(
+                onPressed: _pickTime,
+                icon: const Icon(Icons.schedule_outlined),
+                label: Text(timeLabel),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+============================================================
 FILE: lib\features\settings\components\landing_page_selector.dart
 ============================================================
 
@@ -16514,6 +17724,205 @@ class LandingPageSelector extends StatelessWidget {
       onChanged: (path) {
         if (path != null) onChanged(path);
       },
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\settings\components\profile_section.dart
+============================================================
+
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/theme/design_tokens/app_colors.dart';
+import '../../../core/theme/design_tokens/app_spacing.dart';
+import '../../../shared/providers/preference_provider.dart';
+import '../controllers/profile_controller.dart';
+
+/// Profile card (Chat 11, revised same chat per user feedback).
+///
+/// Two changes from the first pass:
+/// - Name is a static Text with a small pencil icon by default. Tapping
+///   it swaps in a borderless, autofocused TextField inline -- no
+///   dialog, and no underline sitting on screen the rest of the time.
+/// - Photo actions live behind one tap on the avatar itself (a bottom
+///   sheet), not two buttons that were always visible beneath the name.
+class ProfileSection extends ConsumerStatefulWidget {
+  const ProfileSection({super.key});
+
+  @override
+  ConsumerState<ProfileSection> createState() => _ProfileSectionState();
+}
+
+class _ProfileSectionState extends ConsumerState<ProfileSection> {
+  late final TextEditingController _nameController;
+  final _nameFocusNode = FocusNode();
+  bool _editingName = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController =
+        TextEditingController(text: ref.read(profileNameProvider));
+
+    _nameFocusNode.addListener(() {
+      if (!_nameFocusNode.hasFocus && _editingName) {
+        _commitName();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _nameFocusNode.dispose();
+    super.dispose();
+  }
+
+  void _startEditing() {
+    setState(() => _editingName = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _nameFocusNode.requestFocus();
+    });
+  }
+
+  void _commitName() {
+    ref.read(profileControllerProvider).setDisplayName(_nameController.text);
+    setState(() => _editingName = false);
+  }
+
+  Future<void> _openPhotoSheet() async {
+    final hasPhoto = ref.read(profilePhotoPathProvider) != null;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.photo_camera_outlined),
+                title: Text(hasPhoto ? 'Change Photo' : 'Add Photo'),
+                onTap: () async {
+                  Navigator.pop(sheetContext);
+                  try {
+                    await ref.read(profileControllerProvider).pickPhoto();
+                  } catch (error) {
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('Unable to update photo: $error'),
+                      ),
+                    );
+                  }
+                },
+              ),
+              if (hasPhoto)
+                ListTile(
+                  leading: const Icon(Icons.delete_outline),
+                  title: const Text('Remove Photo'),
+                  onTap: () async {
+                    Navigator.pop(sheetContext);
+                    await ref.read(profileControllerProvider).removePhoto();
+                  },
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final photoPath = ref.watch(profilePhotoPathProvider);
+    final profileName = ref.watch(profileNameProvider);
+    final hasPhoto = photoPath != null && File(photoPath).existsSync();
+    final theme = Theme.of(context);
+
+    return Row(
+      children: [
+        GestureDetector(
+          onTap: _openPhotoSheet,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              CircleAvatar(
+                radius: 32,
+                backgroundColor: AppColors.primary.withValues(alpha: 0.12),
+                backgroundImage: hasPhoto ? FileImage(File(photoPath)) : null,
+                child: hasPhoto
+                    ? null
+                    : const Icon(
+                        Icons.person_outline,
+                        color: AppColors.primary,
+                        size: 32,
+                      ),
+              ),
+              Positioned(
+                right: -2,
+                bottom: -2,
+                child: Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surface,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: theme.dividerColor),
+                  ),
+                  child: const Icon(Icons.camera_alt_outlined, size: 14),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: AppSpacing.lg),
+        Expanded(
+          child: _editingName
+              ? TextField(
+                  controller: _nameController,
+                  focusNode: _nameFocusNode,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    border: InputBorder.none,
+                    hintText: 'Your name',
+                  ),
+                  style: theme.textTheme.titleLarge,
+                  onSubmitted: (_) => _commitName(),
+                )
+              : GestureDetector(
+                  onTap: _startEditing,
+                  behavior: HitTestBehavior.opaque,
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          profileName.isEmpty
+                              ? 'Add your name'
+                              : profileName,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            color: profileName.isEmpty
+                                ? theme.colorScheme.outline
+                                : null,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.xs),
+                      Icon(
+                        Icons.edit_outlined,
+                        size: 16,
+                        color: theme.colorScheme.outline,
+                      ),
+                    ],
+                  ),
+                ),
+        ),
+      ],
     );
   }
 }
@@ -16653,6 +18062,155 @@ class ToggleSettingTile extends StatelessWidget {
 }
 
 ============================================================
+FILE: lib\features\settings\controllers\backup_controller.dart
+============================================================
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../shared/providers/backup_provider.dart';
+
+final backupControllerProvider = Provider<BackupController>((ref) {
+  return BackupController(ref);
+});
+
+/// Coordinates the Export/Import UI flow around BackupRepository. File
+/// selection (save/open dialogs) lives here, keeping BackupRepository
+/// free of UI-adjacent concerns -- it only knows how to build/read the
+/// archive bytes.
+class BackupController {
+  BackupController(this.ref);
+
+  final Ref ref;
+
+  Future<String?> exportBackup() async {
+    final bytes =
+        await ref.read(backupRepositoryProvider).createBackupArchive();
+
+    final timestamp =
+        DateTime.now().toIso8601String().replaceAll(':', '-').split('.').first;
+
+    return FilePicker.platform.saveFile(
+      dialogTitle: 'Save Aureus Backup',
+      fileName: 'aureus_backup_$timestamp.zip',
+      bytes: bytes,
+    );
+  }
+
+  /// Returns true if a file was selected and successfully restored.
+  Future<bool> importBackup() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['zip'],
+      withData: true,
+    );
+
+    if (result == null || result.files.isEmpty) return false;
+
+    final bytes = result.files.single.bytes;
+    if (bytes == null) {
+      throw Exception('Unable to read the selected backup file.');
+    }
+
+    await ref.read(backupRepositoryProvider).restoreBackupArchive(bytes);
+    return true;
+  }
+}
+
+============================================================
+FILE: lib\features\settings\controllers\profile_controller.dart
+============================================================
+
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+import '../../../shared/providers/preference_provider.dart';
+
+final profileControllerProvider = Provider<ProfileController>((ref) {
+  return ProfileController(ref);
+});
+
+/// Profile display name + photo (Chat 11). Stored via SharedPreferences
+/// through PreferenceRepository (Rule 22) -- there is no User entity in
+/// this project to key a relational row against, matching the precedent
+/// set by CategoryRepository and PreferenceRepository itself.
+///
+/// The photo file is copied into a dedicated `aureus_profile/` folder
+/// under the app's documents directory (same pattern DocumentsController
+/// uses for uploads) under a fixed name, so re-picking a photo simply
+/// overwrites the previous one rather than accumulating orphaned files.
+class ProfileController {
+  ProfileController(this.ref);
+
+  final Ref ref;
+
+  Future<void> setDisplayName(String name) async {
+    ref.read(profileNameProvider.notifier).setProfileName(name.trim());
+  }
+
+  Future<void> pickPhoto() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.image,
+      withData: false,
+    );
+
+    if (result == null || result.files.isEmpty) return;
+
+    final picked = result.files.single;
+    if (picked.path == null) {
+      throw Exception('Selected image has no accessible path.');
+    }
+
+    final profileDir = await _profileDirectory();
+    final extension = p.extension(picked.name).isEmpty
+        ? '.png'
+        : p.extension(picked.name);
+    final destinationPath = p.join(profileDir.path, 'profile$extension');
+
+    // Remove any previous photo first -- extension may differ between
+    // picks (e.g. .jpg replaced by .png), which a plain overwrite of
+    // the same filename wouldn't clean up.
+    await _deleteExistingPhoto();
+
+    await File(picked.path!).copy(destinationPath);
+
+    ref
+        .read(profilePhotoPathProvider.notifier)
+        .setProfilePhotoPath(destinationPath);
+  }
+
+  Future<void> removePhoto() async {
+    await _deleteExistingPhoto();
+    ref.read(profilePhotoPathProvider.notifier).setProfilePhotoPath(null);
+  }
+
+  Future<void> _deleteExistingPhoto() async {
+    final currentPath = ref.read(profilePhotoPathProvider);
+    if (currentPath == null) return;
+
+    final file = File(currentPath);
+    if (await file.exists()) {
+      await file.delete();
+    }
+  }
+
+  Future<Directory> _profileDirectory() async {
+    final appDir = await getApplicationDocumentsDirectory();
+    final profileDir = Directory(p.join(appDir.path, 'aureus_profile'));
+
+    if (!await profileDir.exists()) {
+      await profileDir.create(recursive: true);
+    }
+
+    return profileDir;
+  }
+}
+
+============================================================
 FILE: lib\features\settings\pages\settings_page.dart
 ============================================================
 
@@ -16661,29 +18219,70 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/design_tokens/app_spacing.dart';
 import '../../../core/theme/theme/theme_provider.dart';
+import '../../../shared/providers/notification_provider.dart';
 import '../../../shared/providers/preference_provider.dart';
+import '../../../shared/utils/compact_layout.dart';
+import '../../dashboard/widgets/aureus_header.dart';
+import '../components/backup_restore_section.dart';
+import '../components/finance_reminder_settings.dart';
 import '../components/landing_page_selector.dart';
+import '../components/profile_section.dart';
 import '../components/settings_section.dart';
 import '../components/theme_mode_selector.dart';
 import '../components/toggle_setting_tile.dart';
 
-class SettingsPage extends ConsumerWidget {
+class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends ConsumerState<SettingsPage> {
+  bool _requestingPermission = false;
+
+  Future<void> _requestNotificationPermission() async {
+    setState(() => _requestingPermission = true);
+
+    final granted =
+        await ref.read(notificationServiceProvider).requestPermission();
+
+    if (!mounted) return;
+
+    setState(() => _requestingPermission = false);
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          granted
+              ? 'Notifications enabled.'
+              : 'Notifications were not enabled. Reminders will not '
+                  'appear until this is allowed in your device settings.',
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final themeMode = ref.watch(themeModeProvider);
     final landingPage = ref.watch(defaultLandingPageProvider);
     final reducedMotion = ref.watch(reducedMotionProvider);
     final compactMode = ref.watch(compactModeProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
+      appBar: const AureusHeader(title: 'Settings'),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(AppSpacing.lg),
+        padding: pagePadding(compact: compactMode),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            const SettingsSection(
+              title: 'Profile',
+              description: 'Your name and photo, shown within Aureus only.',
+              children: [ProfileSection()],
+            ),
+            const SizedBox(height: AppSpacing.xl),
             SettingsSection(
               title: 'Appearance',
               description: 'Choose how Aureus looks on this device.',
@@ -16719,7 +18318,8 @@ class SettingsPage extends ConsumerWidget {
               children: [
                 ToggleSettingTile(
                   title: 'Reduced motion',
-                  subtitle: 'Turns off page transition animations.',
+                  subtitle:
+                      'Turns off page transition and splash animations.',
                   value: reducedMotion,
                   onChanged: (value) => ref
                       .read(reducedMotionProvider.notifier)
@@ -16727,9 +18327,7 @@ class SettingsPage extends ConsumerWidget {
                 ),
                 ToggleSettingTile(
                   title: 'Compact mode',
-                  subtitle:
-                      'Saved for a future update -- layouts do not use '
-                      'this setting yet.',
+                  subtitle: 'Reduces spacing throughout Aureus.',
                   value: compactMode,
                   onChanged: (value) => ref
                       .read(compactModeProvider.notifier)
@@ -16737,7 +18335,171 @@ class SettingsPage extends ConsumerWidget {
                 ),
               ],
             ),
+            const SizedBox(height: AppSpacing.xl),
+            SettingsSection(
+              title: 'Notifications',
+              description:
+                  'Due-date reminders for Tasks and Academic events, and '
+                  'the weekly Finance reminder below. Notifications '
+                  'currently work on Android only -- Windows has no '
+                  'system support for this yet.',
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _requestingPermission
+                      ? null
+                      : _requestNotificationPermission,
+                  icon: _requestingPermission
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.notifications_outlined),
+                  label: const Text('Enable Notifications'),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                const Divider(),
+                const SizedBox(height: AppSpacing.md),
+                const FinanceReminderSettings(),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.xl),
+            const SettingsSection(
+              title: 'Backup & Restore',
+              description:
+                  'Move your data to a new device, or keep a local copy.',
+              children: [BackupRestoreSection()],
+            ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+============================================================
+FILE: lib\features\splash\pages\splash_page.dart
+============================================================
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../core/router/navigation_targets.dart';
+import '../../../core/theme/design_tokens/app_colors.dart';
+import '../../../core/theme/design_tokens/app_radius.dart';
+import '../../../core/theme/design_tokens/app_spacing.dart';
+import '../../../shared/providers/preference_provider.dart';
+
+/// First-run/every-run splash (Chat 11).
+///
+/// A branding + pacing moment, not a data-loading gate -- see the
+/// master plan handoff note for why: SharedPreferences finishes loading
+/// before runApp() even starts, so there's no real async work to cover
+/// by the time this widget builds. Respects Reduced Motion by skipping
+/// the fade/scale entrance and using a shorter hold.
+class SplashPage extends ConsumerStatefulWidget {
+  const SplashPage({super.key});
+
+  @override
+  ConsumerState<SplashPage> createState() => _SplashPageState();
+}
+
+class _SplashPageState extends ConsumerState<SplashPage>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _fade;
+  late final Animation<double> _scale;
+  late final bool _reducedMotion;
+
+  @override
+  void initState() {
+    super.initState();
+
+    _reducedMotion = ref.read(reducedMotionProvider);
+
+    _controller = AnimationController(
+      vsync: this,
+      duration: _reducedMotion
+          ? Duration.zero
+          : const Duration(milliseconds: 500),
+    );
+
+    _fade = CurvedAnimation(parent: _controller, curve: Curves.easeOut);
+    _scale = Tween<double>(begin: 0.92, end: 1).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
+    );
+
+    _controller.forward();
+    _scheduleNavigation();
+  }
+
+  Future<void> _scheduleNavigation() async {
+    final holdDuration = _reducedMotion
+        ? const Duration(milliseconds: 350)
+        : const Duration(milliseconds: 900);
+
+    await Future.delayed(holdDuration);
+    if (!mounted) return;
+
+    final prefs = ref.read(preferenceRepositoryProvider);
+    final target = prefs.getHasCompletedOnboarding()
+        ? resolvePostOnboardingLocation(prefs)
+        : '/onboarding';
+
+    context.go(target);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Scaffold(
+      backgroundColor:
+          isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
+      body: Center(
+        child: FadeTransition(
+          opacity: _fade,
+          child: ScaleTransition(
+            scale: _scale,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ClipRRect(
+                  borderRadius: AppRadius.card,
+                  child: Image.asset(
+                    'assets/icons/app_icon.png',
+                    width: 96,
+                    height: 96,
+                    errorBuilder: (context, error, stackTrace) => Container(
+                      width: 96,
+                      height: 96,
+                      decoration: BoxDecoration(
+                        color: AppColors.primary.withValues(alpha: 0.12),
+                        borderRadius: AppRadius.card,
+                      ),
+                      child: const Icon(
+                        Icons.auto_awesome_outlined,
+                        size: 48,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                Text(
+                  'Aureus',
+                  style: Theme.of(context).textTheme.headlineMedium,
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -17059,6 +18821,7 @@ import 'package:uuid/uuid.dart';
 import '../../../core/database/app_database.dart';
 import '../../../shared/constants/activity_constants.dart';
 import '../../../shared/providers/activity_provider.dart';
+import '../../../shared/providers/notification_provider.dart';
 import '../../../shared/providers/task_provider.dart';
 import '../../../shared/repositories/task_repository.dart';
 
@@ -17066,6 +18829,10 @@ final taskControllerProvider = Provider<TaskController>((ref) {
   return TaskController(ref);
 });
 
+/// Chat 12: also keeps the shared Reminders table and local
+/// notifications in sync with each Task's due date -- see
+/// _syncReminder()'s doc comment for how that stays idempotent across
+/// repeated edits.
 class TaskController {
   TaskController(this.ref);
 
@@ -17103,6 +18870,13 @@ class TaskController {
       message: "Task '$trimmedTitle' created",
     );
 
+    await _syncReminder(
+      taskId: id,
+      title: trimmedTitle,
+      completed: false,
+      dueDate: dueDate,
+    );
+
     _refreshAll();
   }
 
@@ -17132,12 +18906,20 @@ class TaskController {
       message: "Task '$trimmedTitle' updated",
     );
 
+    await _syncReminder(
+      taskId: task.id,
+      title: trimmedTitle,
+      completed: task.completed,
+      dueDate: dueDate,
+    );
+
     _refreshAll();
   }
 
   Future<void> deleteTask(String id) async {
     // Fetched before delete purely so the ActivityLog message can name
-    // the task â€” the row itself is gone by the time we'd otherwise read it.
+    // the task -- the row itself is gone by the time we'd otherwise
+    // read it.
     final task = await _repository.getTask(id);
 
     await _repository.deleteTask(id);
@@ -17149,6 +18931,12 @@ class TaskController {
       action: ActivityActions.taskDeleted,
       message: "Task '${task?.title ?? 'Unknown'}' deleted",
     );
+
+    await ref.read(reminderRepositoryProvider).deleteForEntity(
+          entityType: EntityTypes.task,
+          entityId: id,
+        );
+    await ref.read(notificationSchedulerProvider).cancelTaskReminder(id);
 
     _refreshAll();
   }
@@ -17170,7 +18958,67 @@ class TaskController {
           : "Task '${task.title}' reopened",
     );
 
+    await _syncReminder(
+      taskId: task.id,
+      title: task.title,
+      completed: updated.completed,
+      dueDate: task.dueDate,
+    );
+
     _refreshAll();
+  }
+
+  /// Keeps one Reminder row (shared infrastructure, Chat 03) and one
+  /// scheduled local notification in sync with a task's current
+  /// title/completed/dueDate. Find-or-update rather than always
+  /// inserting, so editing a due date repeatedly never accumulates
+  /// duplicate Reminder rows for the same task.
+  Future<void> _syncReminder({
+    required String taskId,
+    required String title,
+    required bool completed,
+    DateTime? dueDate,
+  }) async {
+    final reminderRepo = ref.read(reminderRepositoryProvider);
+    final existing = await reminderRepo.findForEntity(
+      entityType: EntityTypes.task,
+      entityId: taskId,
+    );
+
+    if (dueDate == null || completed) {
+      if (existing != null) {
+        await reminderRepo.deleteReminder(existing.id);
+      }
+    } else if (existing != null) {
+      await reminderRepo.updateReminder(
+        existing.copyWith(
+          title: title,
+          remindAt: dueDate,
+          completed: false,
+          updatedAt: DateTime.now(),
+        ),
+      );
+    } else {
+      final now = DateTime.now();
+      await reminderRepo.insertReminder(
+        RemindersCompanion.insert(
+          id: _uuid.v4(),
+          title: title,
+          entityType: EntityTypes.task,
+          entityId: taskId,
+          remindAt: dueDate,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+    }
+
+    await ref.read(notificationSchedulerProvider).scheduleTaskReminder(
+          taskId: taskId,
+          title: title,
+          completed: completed,
+          dueDate: dueDate,
+        );
   }
 
   void _refreshAll() {
@@ -17198,7 +19046,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../shared/providers/preference_provider.dart';
 import '../../../shared/providers/task_provider.dart';
+import '../../../shared/utils/compact_layout.dart';
+import '../../dashboard/widgets/aureus_header.dart';
 import '../components/task_list.dart';
 import '../components/task_toolbar.dart';
 import '../controllers/task_controller.dart';
@@ -17236,46 +19087,32 @@ class TasksPage extends ConsumerWidget {
 
     if (confirm != true) return;
 
-    await ref
-        .read(taskControllerProvider)
-        .deleteTask(task.id);
+    await ref.read(taskControllerProvider).deleteTask(task.id);
 
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Task deleted'),
-        ),
+        const SnackBar(content: Text('Task deleted')),
       );
     }
   }
 
-  Future<void> _toggleTask(
-    WidgetRef ref,
-    Task task,
-  ) async {
-    await ref
-        .read(taskControllerProvider)
-        .toggleCompleted(task);
+  Future<void> _toggleTask(WidgetRef ref, Task task) async {
+    await ref.read(taskControllerProvider).toggleCompleted(task);
   }
 
-  void _editTask(
-  BuildContext context,
-  Task task,
-) {
-  TaskFormDialog.show(
-    context,
-    task: task,
-  );
-}
+  void _editTask(BuildContext context, Task task) {
+    TaskFormDialog.show(context, task: task);
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final filter = ref.watch(taskFilterProvider);
     final tasks = ref.watch(taskListProvider);
+    final compact = ref.watch(compactModeProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Tasks'),
+      appBar: AureusHeader(
+        title: 'Tasks',
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 16),
@@ -17290,52 +19127,37 @@ class TasksPage extends ConsumerWidget {
         ],
       ),
       body: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: pagePadding(compact: compact),
         child: Column(
           children: [
             TaskToolbar(
               selected: filter,
               onChanged: (value) {
-                ref
-                    .read(taskFilterProvider.notifier)
-                    .setFilter(value);
+                ref.read(taskFilterProvider.notifier).setFilter(value);
               },
             ),
-
             const SizedBox(height: 16),
-
             Expanded(
               child: tasks.when(
                 data: (items) {
                   return TaskList(
                     tasks: items,
-
                     onToggleCompleted: (task) {
                       _toggleTask(ref, task);
                     },
-
                     onEdit: (task) {
                       _editTask(context, task);
                     },
-
                     onDelete: (task) {
-                      _deleteTask(
-                        context,
-                        ref,
-                        task,
-                      );
+                      _deleteTask(context, ref, task);
                     },
                   );
                 },
-
                 loading: () => const Center(
                   child: CircularProgressIndicator(),
                 ),
-
                 error: (error, _) => Center(
-                  child: Text(
-                    error.toString(),
-                  ),
+                  child: Text(error.toString()),
                 ),
               ),
             ),
@@ -18074,6 +19896,11 @@ class ActivityActions {
 }
 
 ============================================================
+FILE: lib\shared\constants\reengagement_messages.dart
+============================================================
+
+
+============================================================
 FILE: lib\shared\providers\academic_provider.dart
 ============================================================
 
@@ -18294,6 +20121,19 @@ Future<void> logActivity(
 /// Chat 10: capped at 20 (was 10) per user request, still newest-first.
 final recentActivityProvider = FutureProvider<List<ActivityLog>>((ref) async {
   return ref.watch(activityLogRepositoryProvider).getRecent(limit: 20);
+});
+
+============================================================
+FILE: lib\shared\providers\backup_provider.dart
+============================================================
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../repositories/backup_repository.dart';
+import 'category_provider.dart';
+
+final backupRepositoryProvider = Provider<BackupRepository>((ref) {
+  return BackupRepository(ref.watch(sharedPreferencesProvider));
 });
 
 ============================================================
@@ -18657,6 +20497,71 @@ final filteredDocumentsProvider = Provider<List<Attachment>>((ref) {
 });
 
 ============================================================
+FILE: lib\shared\providers\greeting_provider.dart
+============================================================
+
+import 'dart:math';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'preference_provider.dart';
+
+const _morning = [
+  'Good morning',
+  'Rise and shine',
+  'Morning',
+  'Off to a good start',
+];
+
+const _afternoon = [
+  'Good afternoon',
+  'Hope your day is going well',
+  'Afternoon',
+  'Making progress today',
+];
+
+const _evening = [
+  'Good evening',
+  'Winding down',
+  'Evening',
+  'Hope today went well',
+];
+
+const _night = [
+  'Working late',
+  'Still going',
+  'Good evening',
+  'Burning the midnight oil',
+];
+
+/// A short, time-of-day-aware greeting for the Dashboard header.
+/// Computed once per session (cached by Riverpod until
+/// [profileNameProvider] changes) rather than re-randomized on every
+/// navigation -- a greeting that changes every time you look at it
+/// reads as broken, not lively.
+final greetingProvider = Provider<String>((ref) {
+  final name = ref.watch(profileNameProvider).trim();
+
+  final hour = DateTime.now().hour;
+  final pool = hour < 12
+      ? _morning
+      : hour < 17
+          ? _afternoon
+          : hour < 22
+              ? _evening
+              : _night;
+
+  final phrase = pool[Random().nextInt(pool.length)];
+
+  return name.isEmpty ? '$phrase!' : '$phrase, $name';
+});
+
+============================================================
+FILE: lib\shared\providers\notification_provider.dart
+============================================================
+
+
+============================================================
 FILE: lib\shared\providers\preference_provider.dart
 ============================================================
 
@@ -18714,6 +20619,39 @@ class DefaultLandingPageNotifier extends Notifier<String> {
 final defaultLandingPageProvider =
     NotifierProvider<DefaultLandingPageNotifier, String>(
   DefaultLandingPageNotifier.new,
+);
+
+/// Profile display name (Chat 11). Live-applied wherever it's watched.
+class ProfileNameNotifier extends Notifier<String> {
+  @override
+  String build() => ref.read(preferenceRepositoryProvider).getProfileName();
+
+  void setProfileName(String name) {
+    state = name;
+    ref.read(preferenceRepositoryProvider).setProfileName(name);
+  }
+}
+
+final profileNameProvider =
+    NotifierProvider<ProfileNameNotifier, String>(ProfileNameNotifier.new);
+
+/// Profile photo file path (Chat 11). Null = no photo set. The file
+/// itself lives under the app documents directory -- see
+/// ProfileController for how it's written/removed.
+class ProfilePhotoPathNotifier extends Notifier<String?> {
+  @override
+  String? build() =>
+      ref.read(preferenceRepositoryProvider).getProfilePhotoPath();
+
+  void setProfilePhotoPath(String? path) {
+    state = path;
+    ref.read(preferenceRepositoryProvider).setProfilePhotoPath(path);
+  }
+}
+
+final profilePhotoPathProvider =
+    NotifierProvider<ProfilePhotoPathNotifier, String?>(
+  ProfilePhotoPathNotifier.new,
 );
 
 ============================================================
@@ -19259,6 +21197,158 @@ class AttachmentRepository {
 }
 
 ============================================================
+FILE: lib\shared\repositories\backup_repository.dart
+============================================================
+
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Full local export/import for moving an Aureus install to a new
+/// device (Chat 12).
+///
+/// The backup archive contains:
+/// - aureus.sqlite -- the entire Drift database (Tasks, Finance,
+///   Academic, shared infrastructure -- everything).
+/// - aureus_documents/ -- every uploaded Document OS file.
+/// - aureus_profile/ -- the profile photo, if one is set.
+/// - preferences.json -- every `pref_`-prefixed SharedPreferences key
+///   (Settings, onboarding flag, Profile name) plus the Finance
+///   category list.
+///
+/// NOT included: nothing else exists to include -- Aureus has no
+/// other persistence layer.
+///
+/// Import overwrites in place and requires an app restart (see
+/// BackupRestoreSection) rather than attempting a live swap of the
+/// running Drift connection -- safer, and consistent with this
+/// project's "don't oversell what a feature actually does" precedent
+/// from the Chat 11 splash screen.
+class BackupRepository {
+  BackupRepository(this._prefs);
+
+  final SharedPreferences _prefs;
+
+  static const _dbFileName = 'aureus.sqlite';
+  static const _documentsDirName = 'aureus_documents';
+  static const _profileDirName = 'aureus_profile';
+  static const _preferencesFileName = 'preferences.json';
+
+  static const _exportedPreferenceKeys = ['finance_categories'];
+
+  bool _isExportedPreferenceKey(String key) {
+    return key.startsWith('pref_') || _exportedPreferenceKeys.contains(key);
+  }
+
+  Future<Uint8List> createBackupArchive() async {
+    final appDir = await getApplicationDocumentsDirectory();
+    final archive = Archive();
+
+    final dbFile = File(p.join(appDir.path, _dbFileName));
+    if (await dbFile.exists()) {
+      final bytes = await dbFile.readAsBytes();
+      archive.addFile(ArchiveFile(_dbFileName, bytes.length, bytes));
+    }
+
+    await _addDirectory(
+      archive,
+      Directory(p.join(appDir.path, _documentsDirName)),
+      _documentsDirName,
+    );
+    await _addDirectory(
+      archive,
+      Directory(p.join(appDir.path, _profileDirName)),
+      _profileDirName,
+    );
+
+    final prefsMap = <String, dynamic>{};
+    for (final key in _prefs.getKeys()) {
+      if (_isExportedPreferenceKey(key)) {
+        prefsMap[key] = _prefs.get(key);
+      }
+    }
+    final prefsBytes = utf8.encode(jsonEncode(prefsMap));
+    archive.addFile(
+      ArchiveFile(_preferencesFileName, prefsBytes.length, prefsBytes),
+    );
+
+    final encoded = ZipEncoder().encode(archive);
+    return Uint8List.fromList(encoded!);
+  }
+
+  Future<void> _addDirectory(
+    Archive archive,
+    Directory dir,
+    String archivePrefix,
+  ) async {
+    if (!await dir.exists()) return;
+
+    await for (final entity in dir.list(recursive: true)) {
+      if (entity is! File) continue;
+
+      final relativePath = p.relative(entity.path, from: dir.path);
+      final bytes = await entity.readAsBytes();
+      archive.addFile(
+        ArchiveFile('$archivePrefix/$relativePath', bytes.length, bytes),
+      );
+    }
+  }
+
+  Future<void> restoreBackupArchive(Uint8List zipBytes) async {
+    final appDir = await getApplicationDocumentsDirectory();
+    final archive = ZipDecoder().decodeBytes(zipBytes);
+
+    if (archive.findFile(_dbFileName) == null) {
+      throw Exception(
+        'This file does not look like an Aureus backup '
+        '(missing $_dbFileName).',
+      );
+    }
+
+    for (final file in archive) {
+      if (!file.isFile) continue;
+
+      final content = file.content as List<int>;
+
+      if (file.name == _preferencesFileName) {
+        final data =
+            jsonDecode(utf8.decode(content)) as Map<String, dynamic>;
+        for (final entry in data.entries) {
+          await _restorePreference(entry.key, entry.value);
+        }
+        continue;
+      }
+
+      final outFile = File(p.join(appDir.path, file.name));
+      await outFile.create(recursive: true);
+      await outFile.writeAsBytes(content);
+    }
+  }
+
+  Future<void> _restorePreference(String key, dynamic value) async {
+    if (value is bool) {
+      await _prefs.setBool(key, value);
+    } else if (value is int) {
+      await _prefs.setInt(key, value);
+    } else if (value is double) {
+      await _prefs.setDouble(key, value);
+    } else if (value is String) {
+      await _prefs.setString(key, value);
+    } else if (value is List) {
+      await _prefs.setStringList(
+        key,
+        value.map((e) => e.toString()).toList(),
+      );
+    }
+  }
+}
+
+============================================================
 FILE: lib\shared\repositories\category_repository.dart
 ============================================================
 
@@ -19492,15 +21582,10 @@ FILE: lib\shared\repositories\preference_repository.dart
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Lightweight, schema-free settings storage (Chat 09).
+/// Lightweight, schema-free settings storage (Chat 09, extended Chat 11
+/// with Profile fields, and Chat 12 with notification preferences).
 ///
-/// This intentionally does NOT add a Drift table, even though earlier
-/// roadmap notes said "Preference table." Same reasoning as
-/// CategoryRepository (Chat 02): there's no User entity in this project
-/// to key a relational Preference row against, and none of these values
-/// need relational querying. SharedPreferences gets it working today
-/// without a schema migration + build_runner step. See Master Plan
-/// Rule 22.
+/// This intentionally does NOT add a Drift table -- see Rule 22.
 class PreferenceRepository {
   PreferenceRepository(this._prefs);
 
@@ -19510,6 +21595,15 @@ class PreferenceRepository {
   static const _landingPageKey = 'pref_landing_page';
   static const _reducedMotionKey = 'pref_reduced_motion';
   static const _compactModeKey = 'pref_compact_mode';
+  static const _profileNameKey = 'pref_profile_name';
+  static const _profilePhotoPathKey = 'pref_profile_photo_path';
+  static const _onboardingCompletedKey = 'pref_onboarding_completed';
+  static const _financeReminderEnabledKey = 'pref_finance_reminder_enabled';
+  static const _financeReminderWeekdayKey = 'pref_finance_reminder_weekday';
+  static const _financeReminderHourKey = 'pref_finance_reminder_hour';
+  static const _financeReminderMinuteKey = 'pref_finance_reminder_minute';
+  static const _lastReengagementMessageIndexKey =
+      'pref_last_reengagement_message_index';
 
   static const String defaultLandingPage = '/';
 
@@ -19552,6 +21646,65 @@ class PreferenceRepository {
   Future<void> setCompactMode(bool value) async {
     await _prefs.setBool(_compactModeKey, value);
   }
+
+  String getProfileName() => _prefs.getString(_profileNameKey) ?? '';
+
+  Future<void> setProfileName(String name) async {
+    await _prefs.setString(_profileNameKey, name);
+  }
+
+  String? getProfilePhotoPath() => _prefs.getString(_profilePhotoPathKey);
+
+  Future<void> setProfilePhotoPath(String? path) async {
+    if (path == null) {
+      await _prefs.remove(_profilePhotoPathKey);
+    } else {
+      await _prefs.setString(_profilePhotoPathKey, path);
+    }
+  }
+
+  bool getHasCompletedOnboarding() =>
+      _prefs.getBool(_onboardingCompletedKey) ?? false;
+
+  Future<void> setHasCompletedOnboarding(bool value) async {
+    await _prefs.setBool(_onboardingCompletedKey, value);
+  }
+
+  // ---------------- Chat 12: Notifications ----------------
+
+  bool getFinanceReminderEnabled() =>
+      _prefs.getBool(_financeReminderEnabledKey) ?? true;
+
+  Future<void> setFinanceReminderEnabled(bool value) async {
+    await _prefs.setBool(_financeReminderEnabledKey, value);
+  }
+
+  /// DateTime.monday..DateTime.sunday. Defaults to Sunday evening -- a
+  /// natural "week wrap-up" moment.
+  int getFinanceReminderWeekday() =>
+      _prefs.getInt(_financeReminderWeekdayKey) ?? DateTime.sunday;
+
+  Future<void> setFinanceReminderWeekday(int weekday) async {
+    await _prefs.setInt(_financeReminderWeekdayKey, weekday);
+  }
+
+  int getFinanceReminderHour() =>
+      _prefs.getInt(_financeReminderHourKey) ?? 18;
+
+  int getFinanceReminderMinute() =>
+      _prefs.getInt(_financeReminderMinuteKey) ?? 0;
+
+  Future<void> setFinanceReminderTime(int hour, int minute) async {
+    await _prefs.setInt(_financeReminderHourKey, hour);
+    await _prefs.setInt(_financeReminderMinuteKey, minute);
+  }
+
+  int? getLastReengagementMessageIndex() =>
+      _prefs.getInt(_lastReengagementMessageIndexKey);
+
+  Future<void> setLastReengagementMessageIndex(int index) async {
+    await _prefs.setInt(_lastReengagementMessageIndexKey, index);
+  }
 }
 
 ============================================================
@@ -19575,6 +21728,23 @@ class ReminderRepository {
     return (_database.select(_database.reminders)
           ..where((r) => r.completed.equals(false)))
         .get();
+  }
+
+  /// Chat 12: v1 assumes at most one Reminder per (entityType,
+  /// entityId) pair -- Task/AcademicEvent controllers use this to
+  /// find-or-update rather than accumulate duplicate reminders every
+  /// time a due date is edited.
+  Future<Reminder?> findForEntity({
+    required String entityType,
+    required String entityId,
+  }) {
+    return (_database.select(_database.reminders)
+          ..where(
+            (r) =>
+                r.entityType.equals(entityType) &
+                r.entityId.equals(entityId),
+          ))
+        .getSingleOrNull();
   }
 
   Future<void> insertReminder(RemindersCompanion reminder) async {
@@ -19762,8 +21932,20 @@ class TaskRepository {
 }
 
 ============================================================
-FILE: lib\shared\widgets\statistic_card.dart
+FILE: lib\shared\utils\compact_layout.dart
 ============================================================
+
+import 'package:flutter/widgets.dart';
+
+import '../../core/theme/design_tokens/app_spacing.dart';
+
+/// Compact Mode (Settings > Accessibility) reduces outer page padding
+/// throughout Aureus. Deliberately a small, consistent effect rather
+/// than compressing every card/list-item individually -- a full
+/// density audit remains future work (see Master Plan).
+EdgeInsets pagePadding({required bool compact}) {
+  return EdgeInsets.all(compact ? AppSpacing.sm : AppSpacing.lg);
+}
 
 import 'package:flutter/material.dart';
 
@@ -19864,13 +22046,12 @@ class StatisticCard extends StatelessWidget {
 
 ============================================================
 FILE: pubspec.yaml
-============================================================
 
 name: aureus
 description: Aureus - A Local-First Life Operating System.
 publish_to: "none"
 
-version: 0.1.0+1
+version: 1.0.0+2
 
 environment:
   sdk: ^3.10.0
@@ -19903,7 +22084,7 @@ dependencies:
   collection: any
   path: any
 
-  # File handling (Documents OS)
+  # File handling (Documents OS, Backup)
   file_picker: ^8.1.4
   url_launcher: ^6.3.1
 
@@ -19914,6 +22095,14 @@ dependencies:
 
   # Logging
   logging: any
+
+  # Export & Import
+  archive: ^3.6.1
+
+  # Notifications (Chat 12) -- Android/iOS only, see
+  # NotificationService's doc comment for the Windows gap.
+  flutter_local_notifications: ^18.0.1
+  timezone: ^0.9.4
 
 dev_dependencies:
   flutter_test:
@@ -19936,6 +22125,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/icons/app_icon.png
 
 flutter_launcher_icons:
   android: true

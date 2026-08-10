@@ -17,6 +17,23 @@ class ReminderRepository {
         .get();
   }
 
+  /// Chat 12: v1 assumes at most one Reminder per (entityType,
+  /// entityId) pair -- Task/AcademicEvent controllers use this to
+  /// find-or-update rather than accumulate duplicate reminders every
+  /// time a due date is edited.
+  Future<Reminder?> findForEntity({
+    required String entityType,
+    required String entityId,
+  }) {
+    return (_database.select(_database.reminders)
+          ..where(
+            (r) =>
+                r.entityType.equals(entityType) &
+                r.entityId.equals(entityId),
+          ))
+        .getSingleOrNull();
+  }
+
   Future<void> insertReminder(RemindersCompanion reminder) async {
     await _database.into(_database.reminders).insert(reminder);
   }
